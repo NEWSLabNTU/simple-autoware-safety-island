@@ -42,9 +42,11 @@ default_launch = "safety_island.launch.xml"
 features = ["params"]
 # nano-ros nros12 gives every image the stock node interfaces unless it says
 # otherwise: the six parameter services, /rosout and use_sim_time. The
-# island's images carried none of them (the param_services paragraph above:
-# 18 more queryables, which the S32K344 image does not fit, and the board's
-# MAX_PTHREAD_COND_COUNT refuses), so state that.
+# island's images carried none of them, so state that. The reason is RAM:
+# the six services per node cost about 63 KB of heap on the S32K344
+# (nano-ros issue 2387), and the board image is at 81% SRAM without them.
+# The pthread pools are not the reason: nano-ros derives them from the
+# resolved subscriber and queryable counts.
 node_interfaces = "none"
 
 # The entity census (nano-ros issue 1419): nros12 refuses a cross image
