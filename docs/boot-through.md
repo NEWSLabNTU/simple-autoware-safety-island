@@ -39,13 +39,13 @@ Short version:
 
 The QEMU commands are as in `docs/emulation.md`. Until the nano-ros change
 merged, the image was built against a clone of the pinned nano-ros
-(d2671d5b5) with the change applied. The recipe takes it through its
-external-root lever. `qemu-build` now names `nano_ros_DIR` too, so the cmake
+(d2671d5b5) with the change applied, named by its CLI (`NROS_CLI`; the
+recipes take the SDK root from it). `qemu-build` names `nano_ros_DIR`, so the cmake
 package, the Zephyr module and the CLI come from one tree:
 
-    NANO_ROS_ALLOW_EXTERNAL_ROOT=1 NANO_ROS_ROOT=$HOME/repos/nano-ros-w8pin \
+    NROS_CLI=$HOME/repos/nano-ros-w8pin/packages/cli/target/release/nros \
         just QEMU_BUILD_DIR=build-qemu-w8 qemu-build
-    NANO_ROS_ALLOW_EXTERNAL_ROOT=1 NANO_ROS_ROOT=$HOME/repos/nano-ros-w8pin \
+    NROS_CLI=$HOME/repos/nano-ros-w8pin/packages/cli/target/release/nros \
         just QEMU_BUILD_DIR=build-qemu-w8 qemu-run 40
 
 The diagnostic overrides go through the recipe's existing env lever. W8

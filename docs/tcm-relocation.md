@@ -22,7 +22,7 @@ Four layers. Only the last three are ours.
 | **ours** | `src/zephyr_entry/CMakeLists.txt` | *policy* — which libraries move where |
 | **ours** | `patches/zephyr/0001-gen_relocate_app-fix-source-to-object-matching.patch` | the silent-failure fix |
 
-Nothing about relocation lives in `third-party/nano-ros`, and nothing about this
+Nothing about relocation lives in nano-ros, and nothing about this
 project's node names lives there either (audited 2026-08-24: every hit is a
 comment or a `#[test]` fixture). Keep it that way — the policy half is
 inherently per-project.

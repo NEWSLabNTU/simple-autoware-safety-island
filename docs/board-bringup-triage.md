@@ -135,7 +135,7 @@ from `CONFIG_HEAP_MEM_POOL_SIZE`. **That was true before nano-ros phase-391 W3
 and is false now.** `z_malloc` and Rust's `__rust_alloc` both go through
 `nros_platform_alloc` into one rlsf arena sized by
 `CONFIG_NROS_ZEPHYR_HEAP_SIZE`
-(`third-party/nano-ros/zephyr/Kconfig:1372-1373` states it outright).
+(nano-ros `zephyr/Kconfig:1372-1373` states it outright).
 
 Two other heaps exist and neither is the one to reach for:
 
@@ -190,7 +190,7 @@ floored to 512) feeds `k_malloc`, which the application no longer uses, and
 On exhaustion nano-ros prints `nros: HEAP EXHAUSTED: request N bytes, arena M
 bytes, caller P` with a return address to feed to `addr2line`. This board's
 console is not wired, so read the boot report instead: `platform heap PEAK` in
-`third-party/nano-ros/scripts/read-boot-report.py`.
+nano-ros `scripts/read-boot-report.py`.
 
 ### Node creation fails at boot
 
