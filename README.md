@@ -82,18 +82,32 @@ docs/
 
 - ROS 2 Humble (`.msg` parsing by the codegen, and the host-side tools).
 - Autoware 1.5.0 host install (`/opt/autoware/1.5.0`) (the doctor checks it).
-- nano-ros -- pinned as the `third-party/nano-ros` submodule, which wins
-  over a sibling checkout or an inherited `$NANO_ROS_ROOT` (resolution order
-  in `scripts/env.sh`; an override needs `NANO_ROS_ALLOW_EXTERNAL_ROOT=1`).
-  The submodule commands and the `setup-cli` / `setup-launch-resolve` steps
-  are in [docs/demo-runbook.md](docs/demo-runbook.md), sections 2-3.
-  Provides the `nros` CLI and the cmake package.
+- nano-ros -- an installed toolchain; the island is a nano-ros user project
+  and vendors no nano-ros tree. `nros-toolchain.toml` pins the toolchain
+  (today the nros12 re-cut 9 commit, `7b81934ce6`; the 0.6.0-nros12 release
+  once it is tagged). The recipes use `$NROS_CLI`, else the `nros` on PATH,
+  and take the SDK root (cmake package, Zephyr module, helper scripts) from
+  that CLI (`nros locate nano-ros`). `just doctor` refuses a CLI that is not
+  the pinned one. To install it:
+
+  ```sh
+  # a release pin (version = "...")
+  curl -fsSL https://raw.githubusercontent.com/NEWSLabNTU/nano-ros/main/scripts/install.sh \
+      | sh -s -- --version <version>
+  # a commit pin (git/rev): build that commit OUTSIDE this repository
+  git clone https://github.com/NEWSLabNTU/nano-ros ~/src/nros-<rev>
+  git -C ~/src/nros-<rev> checkout <rev>
+  ~/src/nros-<rev>/scripts/bootstrap.sh --no-prompt
+  export NROS_CLI=~/src/nros-<rev>/packages/cli/target/release/nros
+  ```
+
+  `scripts/nros-cli.sh` and `scripts/check-nros.sh` say the rest.
 - `just` (task runner), `direnv` (optional but assumed by `.envrc`).
 - play_launch — **installed by `just setup`**, not a manual prerequisite. It
   checks the island's contract; >= 0.36.0 (the CI pin) is required. To install from a source
   checkout instead of the package index: `PLAY_LAUNCH_REPO=<path> just setup`.
 
-`direnv allow` sources ROS 2, Autoware and nano-ros, and
+`direnv allow` sources ROS 2 and Autoware, resolves the nros CLI, and
 reports anything missing; `just doctor` gives the same verdict on demand.
 
 ## Quick start (native island)
