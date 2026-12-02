@@ -188,6 +188,14 @@ project's board conf uses.
 - **Reset with `-M halt -c "reset halt" -c "go"`.** A plain `pyocd reset` leaves
   the core in **Lockup** on this board; that is an artefact of the reset
   sequence, not a firmware fault.
+- **2026-12-02, on the AGX Orin host (aarch64, the RTSS demo bench):**
+  `pyocd cmd -t s32k344 -M halt -c "reset halt" -c "go"` did NOT reboot the
+  island (no new boot, counters kept counting). `pyocd reset -t s32k344 -m hw`
+  (the hardware reset line) rebooted it cleanly, with no Lockup. Use `-m hw`
+  to reboot the island; keep the halt form for a halted attach.
+- `just board-peer` takes positional arguments: `just board-peer /dev/ttyUSB0`,
+  not `tty=/dev/ttyUSB0` (that passes the literal string as the port, and the
+  router fails to open it without saying so).
 - Flash writes run ~45–65 kB/s.
 - pyocd **breakpoints are unreliable here** — breakpoints at `main`, `z_cstart`
   and others were set successfully and silently never hit, while PC sampling
