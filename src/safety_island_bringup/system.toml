@@ -51,16 +51,15 @@ node_interfaces = "none"
 
 # The entity census (nano-ros issue 1419): nros12 refuses a cross image
 # whose contract-derived pools no census of the code confirms, and it takes
-# that census only from a HOST image of the same launch and arguments. This
-# bringup has none: declaring one (`[image.native] board = "linux"`) makes the
-# one shared model serve two targets, so it is resolved for posix and the
-# Zephyr platform file (launch/safety_island.system.zephyr.yaml, the
-# supervision tick and switch) is no longer read, and the contract's
-# supervised paths fail `supervised-fit`. Until nano-ros resolves that, the
-# missing census is a warning, as it was for this island before nros12; the
-# pools stay sized from the contract.
-[census]
-on_missing = "warn"
+# that census only from a HOST image of the same launch and arguments. The
+# host image is `[image.linux]` below, at the same launch and arguments as
+# every Zephyr image. nano-ros d1194a2786 (issue 3084, RFC-0063 amendment of
+# 2026-12-02) resolves one model per scheduling target for that (launch,
+# args): build/nros/models/.../system_model.yaml for the host and
+# system_model.zephyr.yaml for the Zephyr images, which reads the Zephyr
+# platform file (launch/safety_island.system.zephyr.yaml, the supervision
+# tick and switch), and the Zephyr model shares the host model's census. The
+# `[census] on_missing = "warn"` stopgap is gone.
 
 # ── Components — uncommented as ports land ─────────────────────────────────
 [[component]]
@@ -126,6 +125,14 @@ name = "mrm_handler"
 # so board-only policy (the S32K344's TCM relocation, its snippets, its board
 # conf) stays in src/zephyr_entry and never reaches the QEMU or native_sim
 # image.
+
+# The census producer (nano-ros issue 1419, issue 3084): a host image of the
+# same launch and arguments as the Zephyr images. No `launch` or `args` here
+# and none on the Zephyr images, so all of them resolve default_launch with no
+# arguments; no `[[model]]` variant. Nothing deploys it; `nros configure
+# --census` builds and runs it to count the entities the code creates.
+[image.linux]
+board = "linux"
 
 # The Zephyr family. The concrete board (the MR-CANHUBK344 the board-* recipes
 # pass) is west's `-b` argument, resolved through nano-ros's board catalog.

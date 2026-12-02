@@ -1,0 +1,20 @@
+# The host's platform file for the island launch: the census producer only.
+#
+# nano-ros d1194a2786 (issue 3084) resolves the island launch once per
+# scheduling target: this file for the host image `[image.linux]` (the census
+# producer, system.toml) and safety_island.system.zephyr.yaml for the Zephyr
+# images. The contract supervises four paths (`mechanism: timer`), and the
+# resolver refuses a model for any target whose platform file states no
+# supervision tick (`supervised-fit`), the host's included.
+#
+# The host image is never deployed: `nros configure --census` builds and runs
+# it to count the entities the code creates. The pair below is the Zephyr
+# board's (1 ms kernel tick, 1 ms switch), restated so the host model
+# resolves; no host measurement stands behind it and nothing on the host is
+# supervised against it.
+target: posix
+priority_assignment: manual
+
+supervision:
+  tick: 1ms
+  switch: 1ms

@@ -3,10 +3,12 @@
 # vendors no nano-ros tree; the `nros` CLI and the SDK root it names
 # (`nros locate nano-ros`) come from an install outside this repository.
 #
-# A commit pin until the 0.6.0-nros12 release is tagged: nros12 re-cut 9.
-# Then this becomes `version = "0.6.0-nros12"` (`nros pin 0.6.0-nros12`).
+# EXPERIMENT (branch exp/census-on-main): nano-ros main at d1194a2786, the
+# per-target model fix (issue 3084) the census setup in
+# src/safety_island_bringup/system.toml needs. The release branch stays on
+# nros12 re-cut 9 (7b81934ce6).
 #
 # `just doctor` (scripts/check-nros.sh) refuses a CLI that is not this pin.
 [toolchain]
 git = "https://github.com/NEWSLabNTU/nano-ros"
-rev = "7b81934ce678fc737245a8fce3696c5e6266c5b1"
+rev = "d1194a27867dfb30f003171bee5a4d900424eae8"
