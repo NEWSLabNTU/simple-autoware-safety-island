@@ -40,6 +40,25 @@ default_launch = "safety_island.launch.xml"
 # `nros_cpp_declare_param`, and failed to link (at the pin 43fc1c2f too).
 # P4 adds the E2E integrity layer (nano-ros RFC-0028): "safety".
 features = ["params"]
+# nano-ros nros12 gives every image the stock node interfaces unless it says
+# otherwise: the six parameter services, /rosout and use_sim_time. The
+# island's images carried none of them (the param_services paragraph above:
+# 18 more queryables, which the S32K344 image does not fit, and the board's
+# MAX_PTHREAD_COND_COUNT refuses), so state that.
+node_interfaces = "none"
+
+# The entity census (nano-ros issue 1419): nros12 refuses a cross image
+# whose contract-derived pools no census of the code confirms, and it takes
+# that census only from a HOST image of the same launch and arguments. This
+# bringup has none: declaring one (`[image.native] board = "linux"`) makes the
+# one shared model serve two targets, so it is resolved for posix and the
+# Zephyr platform file (launch/safety_island.system.zephyr.yaml, the
+# supervision tick and switch) is no longer read, and the contract's
+# supervised paths fail `supervised-fit`. Until nano-ros resolves that, the
+# missing census is a warning, as it was for this island before nros12; the
+# pools stay sized from the contract.
+[census]
+on_missing = "warn"
 
 # ── Components — uncommented as ports land ─────────────────────────────────
 [[component]]
