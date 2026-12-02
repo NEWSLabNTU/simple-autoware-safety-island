@@ -4,7 +4,7 @@
 port, its bringup and contract, the board entries, the board tooling and the
 board docs. The RTSS@Work 2026 evaluation (the L3 container, the CARLA booth
 demo, the acts, the experiment runs, the figures) moves to a new private repo,
-`NEWSLabNTU/rtss-work-2026-demo`, which consumes this one as a submodule.
+`NEWSLabNTU/2026-rtss-work-demo`, which consumes this one as a submodule.
 Write-ups and slides leave with it. The legacy Cyclone demo is retired.
 
 **Status (2026-10-29): P0-P3 and the loose ends (P4) done; the P2.4 board
@@ -12,7 +12,7 @@ act is open (below).** Decisions taken:
 
 - **History is kept.** Paths leave the tree, not the history; nothing is
   rewritten or force-pushed.
-- **New repo:** `NEWSLabNTU/rtss-work-2026-demo`, private. It carries the
+- **New repo:** `NEWSLabNTU/2026-rtss-work-demo`, private. It carries the
   moved paths with their history (`git filter-repo` on a fresh clone).
 - **The CARLA booth demo** goes with the evaluation.
 - **The legacy Cyclone demo** (last validated 2026-07-31) is retired, not moved.
@@ -100,7 +100,7 @@ names the eval act runners.
 
 **P2. Extract the evaluation** -- done (2026-10-29), except the P2.4 act
 
-Status: `NEWSLabNTU/rtss-work-2026-demo` (private) is a `git filter-repo`
+Status: `NEWSLabNTU/2026-rtss-work-demo` (private) is a `git filter-repo`
 of a fresh clone at a657ac3 down to the evaluation and write-up paths,
 current and pre-move (`tools/timeline/<eval files>`,
 `demo/scenario_driver.py`), 225 commits; layout unchanged (`demo/l3`,
@@ -117,7 +117,7 @@ evaluation selftest. `run-native.sh` did not move: it ran on the legacy
 demo's recipes. `demo/fetch-map.sh` moved (its users are the L3 recipes).
 Here: the moved paths are deleted, `.github/check-contracts.sh` checks
 `src/` only, the `import?` lines are gone, and docs and comments cite moved
-files as `rtss-work-2026-demo:<path>`. The legacy Cyclone demo is retired:
+files as `2026-rtss-work-demo:<path>`. The legacy Cyclone demo is retired:
 its recipes (`autoware`, `island`, `demo`, `demo-all`, `demo-down`,
 `topics`, `demo-host-ws`, `demo-map`, `trace-demo`), `demo/cyclonedds.xml`,
 the overlay and `CYCLONEDDS_URI` in `scripts/env.sh`, the `SAI_DEMO_RUN`
@@ -126,7 +126,7 @@ marker and its test, the README and runbook sections. `src/` is untouched
 the run guards). Open: P2.4, one board act from the demo repo against the
 pinned island.
 
-- P2.1 Create `NEWSLabNTU/rtss-work-2026-demo` (private).
+- P2.1 Create `NEWSLabNTU/2026-rtss-work-demo` (private).
 - P2.2 `git filter-repo` a fresh clone down to the evaluation paths (with
   their history), add this repo as `third-party/safety-island` pinned like
   nano-ros, and give it its own CI (L3 contract, the evaluation selftest).
@@ -152,7 +152,7 @@ emulation claim's wording); measurements keep their method.
 **P4. Loose ends** -- done (2026-10-29)
 
 Status: `docs/demo-runbook.md` keeps the island and board bring-up
-(sections 0-6) and links rtss-work-2026-demo:docs/demo-runbook.md, which
+(sections 0-6) and links 2026-rtss-work-demo:docs/demo-runbook.md, which
 took the host side, the real-time limits, the acts, the host traps and the
 act validation record, rewritten for its layout (`just island::<recipe>`,
 island paths under `third-party/safety-island`). The `DX x.y` tags, which

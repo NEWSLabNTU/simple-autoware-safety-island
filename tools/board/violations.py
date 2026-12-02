@@ -97,7 +97,7 @@ FLOOR_WORDS = {"drop": "island_debug_floor_drop", "stall": "island_debug_floor_s
 # stall-after writes 2 into the stall word: the operator stalls only once it
 # has taken over from the supervisor's direct path
 # stall-now writes 3: the operator's tick stops at once, whatever its state
-# (rtss-work-2026-demo phase 10 A1: the emergency rung's output is silent at
+# (2026-rtss-work-demo phase 10 A1: the emergency rung's output is silent at
 # the detection, so the image's hazard-route-runtime judges a miss)
 FLOOR_VALUE = {"stall-after": ("stall", 2), "stall-now": ("stall", 3)}
 SUPERVISOR = "island_supervisor_record"
@@ -121,7 +121,7 @@ SUP_PRIO = ["prio_taken", "prio_plan_transport_lo", "prio_plan_transport_hi", "p
             "prio_plan_app_hi", "prio_plan_sched_task", "prio_plan_reaction", "prio_spin", "prio_reaction",
             "prio_threads"]
 SUP_PRIO_THREADS = 12
-# The late notice (rtss-work-2026-demo:carla-island-demo.md), after the threads: route 1 judged at
+# The late notice (2026-rtss-work-demo:carla-island-demo.md), after the threads: route 1 judged at
 # its expiry from the executor's route cells (nano-ros RouteWatch).
 SUP_LATE = ["watch_ok", "answered_at_expiry", "answered_first_due_ms", "answered_first_us",
             "later_take_at_expiry"]

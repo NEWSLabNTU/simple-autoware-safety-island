@@ -147,7 +147,7 @@ it; nothing below the floor is invented.
   the early response check.
 - S3. Native and Zephyr builds; the supervisor's host tests cover met,
   missed and stale-sample cases.
-- S4. Board, from `rtss-work-2026-demo` against the pinned island:
+- S4. Board, from `2026-rtss-work-demo` against the pinned island:
   fault injection for each row of the table above (drop the operate
   request; stall the operator's level; hold the vehicle model's speed), each
   ending in a direct-path stop or a latched vehicle-side fault, and the
@@ -164,7 +164,7 @@ it; nothing below the floor is invented.
     handover), `island_debug_floor_hold_mm_s` (the speed the handler sees,
     its isStopped() and route 3's sample). `SUPERVISOR_INJECT` 0xfffffffc /
     fb / f9 / fa.
-  - Acts (rtss-work-2026-demo `tools/eval/run-board.sh floor-drop|
+  - Acts (2026-rtss-work-demo `tools/eval/run-board.sh floor-drop|
     floor-stall|floor-hold`: the encore with the word written once the
     vehicle drives; judged by `tools/eval/floor_check.py` from the SWD
     record and by analysis.py's `floor:` rows from the trace). Planning
@@ -269,7 +269,7 @@ it; nothing below the floor is invented.
     checker's rows are unchanged (the gap is outside its model; the
     contract comment carries the sum); `play_launch check` (0.21.0) still
     0 errors.
-  - Board (rtss-work-2026-demo, island 169d126). `floor-stall-after` is now
+  - Board (2026-rtss-work-demo, island 169d126). `floor-stall-after` is now
     the encore with the handler's fault tick overrun 300 ms
     (`RB_FLOOR_OVERRUN_MS`): route 0 latches, the direct path brakes, the
     operator takes over on its first OPERATING tick and stalls on the next;

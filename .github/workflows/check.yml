@@ -1,6 +1,6 @@
 # phase8-W3: `play_launch check` on every contract in the repository, each
 # against the verdict it is meant to give (.github/check-contracts.sh). The
-# evaluation's contracts are checked by NEWSLabNTU/rtss-work-2026-demo.
+# evaluation's contracts are checked by NEWSLabNTU/2026-rtss-work-demo.
 # Builds nothing: `check` reads launch files and their contract sidecars.
 # play_launch is installed the way the runbook installs it (pip), pinned to
 # the version the demo host runs.
@@ -53,7 +53,7 @@ jobs:
       # `--explain` table and its stop curve from the same braking-profile
       # arithmetic. The board half's selftest parses a captured table
       # (tools/board/testdata/explain.txt) and checks every row's terms. The
-      # evaluation half (rtss-work-2026-demo, tools/eval) runs it again in
+      # evaluation half (2026-rtss-work-demo, tools/eval) runs it again in
       # that repo's CI before its own.
       - name: board tools read the checker's table
         shell: bash

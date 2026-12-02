@@ -6,7 +6,7 @@
 #
 # A snippet of its own, so the gate image (just board-build, build-board)
 # carries none of the words: a shipped image cannot be told to drop its
-# emergency request. rtss-work-2026-demo's floor acts flash this image.
+# emergency request. 2026-rtss-work-demo's floor acts flash this image.
 name: island-floor-inject
 append:
   EXTRA_CONF_FILE: floor-inject.conf

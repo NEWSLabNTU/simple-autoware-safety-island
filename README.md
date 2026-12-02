@@ -41,7 +41,7 @@ Cyclone DDS, the native_sim island's profile compiled in
 (`CONFIG_NROS_CYCLONE_CONFIG_XML`, nano-ros issue 0367). Autoware's stock
 MRM nodes are disabled by the demo's overlay, so the island is the only MRM
 path; the demo itself (the L3 container, the acts, the CARLA booth) is
-NEWSLabNTU/rtss-work-2026-demo.
+NEWSLabNTU/2026-rtss-work-demo.
 
 - Topic contract: the `topics:` section of
   [safety_island.contract.yaml](src/safety_island_bringup/launch/safety_island.contract.yaml) (SSoT).
@@ -101,7 +101,7 @@ reports anything missing; `just doctor` gives the same verdict on demand.
 The board demo (the RTSS path: the island on the MR-CANHUBK344, Autoware on
 zenoh in a container): [docs/demo-runbook.md](docs/demo-runbook.md) sets up
 and builds the island and the board image; the host side and the acts run from
-NEWSLabNTU/rtss-work-2026-demo (its docs/demo-runbook.md).
+NEWSLabNTU/2026-rtss-work-demo (its docs/demo-runbook.md).
 The native island below is the fast development loop.
 
 ```sh
@@ -120,9 +120,9 @@ link — open question, gates any non-bench deployment),
 [phase-14](docs/roadmap/phase-14-repo-split.md) (the evaluation leaves this
 repo). The RTSS@Work 2026 takeover demo and its evaluation (the L3 container,
 the CARLA booth demo, the acts, the experiment runs, phases 6-9) live in
-[NEWSLabNTU/rtss-work-2026-demo](https://github.com/NEWSLabNTU/rtss-work-2026-demo),
+[NEWSLabNTU/2026-rtss-work-demo](https://github.com/NEWSLabNTU/2026-rtss-work-demo),
 which holds this repo as its submodule `third-party/safety-island`; this
-repo's docs cite its files as `rtss-work-2026-demo:<path>`.
+repo's docs cite its files as `2026-rtss-work-demo:<path>`.
 
 ## Porting conventions
 

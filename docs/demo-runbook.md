@@ -8,10 +8,10 @@ rmw_zenoh_cpp in a container. This file sets up and builds the island side:
 the nano-ros tools, play_launch, the Zephyr 4.4 toolchain, the model and the
 board image (sections 0-6). The host side (the Autoware image, the host
 overlay, the real-time limits, the acts, the host traps and the validation
-record of the acts) is in NEWSLabNTU/rtss-work-2026-demo, which holds this
+record of the acts) is in NEWSLabNTU/2026-rtss-work-demo, which holds this
 repo as its submodule `third-party/safety-island`:
-rtss-work-2026-demo:docs/demo-runbook.md (section 7 below). A path written
-`rtss-work-2026-demo:<path>` is in that repo. The earlier Cyclone/native_sim
+2026-rtss-work-demo:docs/demo-runbook.md (section 7 below). A path written
+`2026-rtss-work-demo:<path>` is in that repo. The earlier Cyclone/native_sim
 demo (phases 2-7) is retired (phase 14); its recipes are gone.
 
 ## 0. The one rule: a clean shell
@@ -23,11 +23,11 @@ built copy of an Autoware overlay carries it ahead of `/opt/autoware/1.5.0`.
 - Run every step below through `scripts/ienv.sh '<command>'`: `env -i` with a
   minimal PATH, then `scripts/env.sh` for this checkout only, so an inherited
   `NANO_ROS_ROOT`, another worktree's direnv or a sibling nano-ros cannot
-  reach the build. From a rtss-work-2026-demo checkout the same script is
+  reach the build. From a 2026-rtss-work-demo checkout the same script is
   `third-party/safety-island/scripts/ienv.sh`; it `cd`s into the island
   checkout first.
 - The Autoware checks of the host side run under `env -i` too
-  (rtss-work-2026-demo:docs/demo-runbook.md section 0).
+  (2026-rtss-work-demo:docs/demo-runbook.md section 0).
 
 ## 1. Prerequisites (machine level)
 
@@ -43,7 +43,7 @@ built copy of an Autoware overlay carries it ahead of `/opt/autoware/1.5.0`.
 
 The host side's own prerequisites (rmw_zenoh_cpp 0.1.10, Docker, pyserial,
 the serial adapter, an X display) are in
-rtss-work-2026-demo:docs/demo-runbook.md section 1.
+2026-rtss-work-demo:docs/demo-runbook.md section 1.
 
 ## 2. Clone and submodules
 
@@ -98,7 +98,7 @@ version. A source build instead of the package index:
 command, in order: the nano-ros pin, the nested submodules, `setup-cli`,
 `setup-launch-resolve`, play_launch, cmake, GNU parallel, ROS, Autoware. Two
 warnings do not fail it: no X server, and the real-time limit of the host gate
-(rtss-work-2026-demo:docs/demo-runbook.md section 4).
+(2026-rtss-work-demo:docs/demo-runbook.md section 4).
 
 ## 5. The Zephyr 4.4 toolchain
 
@@ -133,7 +133,7 @@ scripts/ienv.sh 'just board-build'   # build-board/zephyr/zephyr.elf (runs sync 
 
 - `just sync` prints `no producer for <node> (metadata probe run failed ...
   declare_parameter (code=-16))` for the island's nodes and then `sync:
-  done.`: known and harmless at this pin (rtss-work-2026-demo:docs/roadmap/phase-9-rtss-demo-open-items.md,
+  done.`: known and harmless at this pin (2026-rtss-work-demo:docs/roadmap/phase-9-rtss-demo-open-items.md,
   section 5, item 4).
 - `just board-build` exits 0 and ends with the rom and ram reports; the
   linker's own table is the footprint of record. Validated build: FLASH
@@ -146,10 +146,10 @@ scripts/ienv.sh 'just board-build'   # build-board/zephyr/zephyr.elf (runs sync 
 
 ## 7. The host side and the acts
 
-In a rtss-work-2026-demo checkout, its submodule at this repo's commit
+In a 2026-rtss-work-demo checkout, its submodule at this repo's commit
 (`git -C third-party/safety-island log -1`), the island built there by
 sections 2-6 (`just island::<recipe>` runs this repo's recipes from it):
-rtss-work-2026-demo:docs/demo-runbook.md has the Autoware image, the host
+2026-rtss-work-demo:docs/demo-runbook.md has the Autoware image, the host
 overlay, the evaluation contract check, the real-time limits of the host
 gate, the acts (`tools/eval/run-board.sh`, one act or several on one boot),
 the host traps and the validation record of the acts.

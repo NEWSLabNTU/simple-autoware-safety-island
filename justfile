@@ -129,13 +129,13 @@ doctor:
     # The host gate (run-board.sh's RB_GATE, through gate-rt) runs SCHED_FIFO 20
     # only when this shell's rtprio limit allows it, else SCHED_OTHER with a
     # line in gate.stdout. A warning: every measured round so far ran it
-    # SCHED_OTHER. The limits.d line is in rtss-work-2026-demo:docs/demo-runbook.md
+    # SCHED_OTHER. The limits.d line is in 2026-rtss-work-demo:docs/demo-runbook.md
     # section 4 (phase9-W21).
     rtprio="$(ulimit -r)"
     if [ "$rtprio" = unlimited ] || [ "$rtprio" -ge 20 ] 2>/dev/null; then
         echo "rtprio: ulimit -r $rtprio (the host gate can run SCHED_FIFO 20)"
     else
-        echo "  WARNING: ulimit -r is $rtprio -- the host availability gate will run SCHED_OTHER, not SCHED_FIFO 20 (rtss-work-2026-demo:docs/demo-runbook.md, 'Real-time limits')"
+        echo "  WARNING: ulimit -r is $rtprio -- the host availability gate will run SCHED_OTHER, not SCHED_FIFO 20 (2026-rtss-work-demo:docs/demo-runbook.md, 'Real-time limits')"
     fi
     # The display RViz and the demo UI use: a warning, not a failure (the
     # board and CI paths need no display). A headless shell made the demo UI
@@ -860,7 +860,7 @@ priority-check board="0":
 # CARLA demo C5: the booth image, the gate image plus snippet island-booth
 # (src/zephyr_entry/snippets/island-booth: CONFIG_ISLAND_LED=y, the MRM state on
 # the board's RGB LED and a heartbeat on CAN LED0; C6: CONFIG_ISLAND_BUTTONS=y,
-# SW1/SW2 recorded for the act; rtss-work-2026-demo:docs/design/carla-island-demo.md
+# SW1/SW2 recorded for the act; 2026-rtss-work-demo:docs/design/carla-island-demo.md
 # section 3),
 # into build-board-booth. build-board, the gate image, is not touched.
 #
@@ -906,7 +906,7 @@ board-build-diag *conf:
 # (once over 6 min). The venv keeps the system site-packages (ROS, numpy and
 # the rest still resolve as before); pyocd, pyelftools and their dependencies
 # are installed into it even where ~/.local has them (--ignore-installed).
-# rtss-work-2026-demo:tools/eval/run-board.sh puts <venv>/bin first on PATH
+# 2026-rtss-work-demo:tools/eval/run-board.sh puts <venv>/bin first on PATH
 # when <venv>/bin/pyocd exists (RB_VENV, default this checkout's
 # .venv-board). Versions match the host's: pyocd 0.44.0, pyelftools 0.32.
 board-venv venv=".venv-board":
