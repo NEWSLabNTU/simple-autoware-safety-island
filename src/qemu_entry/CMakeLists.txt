@@ -37,23 +37,9 @@ list(APPEND SNIPPET_ROOT ${CMAKE_CURRENT_SOURCE_DIR})
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(safety_island_qemu_entry)
 
-# Pin nano_ros to the submodule, for the reason src/zephyr_entry/CMakeLists.txt
-# gives at length: unpinned, find_package() is free to pick any checkout on
-# CMAKE_PREFIX_PATH, and the failure lands far from the cause (unbounded-type
-# errors in messages nobody touched). An explicit -Dnano_ros_DIR= still wins.
-if(NOT DEFINED nano_ros_DIR)
-    set(nano_ros_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../third-party/nano-ros"
-        CACHE PATH "nano-ros checkout backing this island (default: the submodule)")
-endif()
-find_package(nano_ros REQUIRED)
-get_filename_component(_nros_resolved "${nano_ros_DIR}" REALPATH)
-get_filename_component(_nros_expected "${CMAKE_CURRENT_SOURCE_DIR}/../../third-party/nano-ros" REALPATH)
-if(NOT _nros_resolved STREQUAL _nros_expected)
-    message(WARNING
-        "nano_ros resolved to ${_nros_resolved}, NOT this repo's submodule at "
-        "${_nros_expected}. That is supported, but say so deliberately -- an "
-        "ACCIDENTAL one produces unbounded-type errors in untouched messages.")
-endif()
+# find_package(nano_ros) from the island CLI's SDK root (the reason is
+# in cmake/IslandNanoRos.cmake).
+include(${CMAKE_CURRENT_SOURCE_DIR}/../../cmake/IslandNanoRos.cmake)
 
 if(NOT COMMAND nano_ros_workspace_pkg_guard)
     function(nano_ros_workspace_pkg_guard)

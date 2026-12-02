@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Print the nros-sdk-index.toml entry for the Zephyr SDK a workspace asks for.
 #
-#   scripts/zephyr-sdk-tool.sh <nano-ros-root> <zephyr-workspace>
+#   scripts/zephyr-sdk-tool.sh <nano-ros-sdk-root> <zephyr-workspace>
 #
 # prints `<tool> <version>`, e.g. `zephyr-sdk-1-0-1 1.0.1`.
 #
@@ -11,9 +11,10 @@
 # this finds the entry whose VERSION matches rather than composing a name.
 set -euo pipefail
 
-root="${1:?usage: zephyr-sdk-tool.sh <nano-ros-root> <zephyr-workspace>}"
-ws="${2:?usage: zephyr-sdk-tool.sh <nano-ros-root> <zephyr-workspace>}"
-nros="$root/packages/cli/target/release/nros"
+root="${1:?usage: zephyr-sdk-tool.sh <nano-ros-sdk-root> <zephyr-workspace>}"
+ws="${2:?usage: zephyr-sdk-tool.sh <nano-ros-sdk-root> <zephyr-workspace>}"
+# The island's CLI (scripts/nros-cli.sh), the one whose SDK root is $root.
+nros="$("$(dirname "$0")/nros-cli.sh" cli)"
 index="$root/nros-sdk-index.toml"
 
 if [ ! -f "$ws/zephyr/SDK_VERSION" ]; then

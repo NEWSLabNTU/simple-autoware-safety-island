@@ -52,6 +52,7 @@ import argparse
 import hashlib
 import json
 import os
+import subprocess
 import re
 import sys
 
@@ -61,6 +62,20 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 MODEL = os.path.join(ROOT, "build/nros/models/safety_island_bringup/system_model.yaml")
 BRINGUP = os.path.join(ROOT, "src/safety_island_bringup")
+
+
+def nros_sdk_root():
+    """The nano-ros SDK root of the island's nros CLI (scripts/nros-cli.sh:
+    `nros locate nano-ros`); $NROS_SDK_ROOT when a recipe already resolved it.
+    The island vendors no nano-ros tree."""
+    root = os.environ.get("NROS_SDK_ROOT")
+    if not root:
+        r = subprocess.run([os.path.join(ROOT, "scripts/nros-cli.sh"), "root"],
+                           capture_output=True, text=True)
+        root = r.stdout.strip()
+        if r.returncode != 0 or not root:
+            sys.exit(f"{os.path.basename(sys.argv[0])}: no nano-ros SDK root: {r.stderr.strip()}")
+    return root
 HEADER = os.path.join(HERE, "include/island_trace_markers.h")
 TABLE = os.path.join(HERE, "markers.json")
 COMPONENT_DIRS = [
@@ -88,7 +103,7 @@ KNOB_FILES = [
 KNOB_SYSTEMS = [
     "src/safety_island_bringup/system.toml",
 ]
-KNOB_REGISTRY = "third-party/nano-ros/cmake/NanoRosKnobRegistry.cmake"
+KNOB_REGISTRY = "cmake/NanoRosKnobRegistry.cmake"  # in the nano-ros SDK root
 
 
 # phase8-W27: mrm_handler's INIT -> RUN transition (docs/porting-notes.md 20).
@@ -177,7 +192,7 @@ SUPERVISION = [
 # measures. The four ids and the rule table are READ from the pinned
 # nano-ros (monitor.rs), so a pin that moves them regenerates this table.
 NROS_BASE = 256
-NROS_MONITOR_RS = os.path.join(ROOT, "third-party/nano-ros/packages/core/nros-node/src/executor/monitor.rs")
+NROS_MONITOR_RS = "packages/core/nros-node/src/executor/monitor.rs"  # in the nano-ros SDK root
 NROS_VIOLATION_MARKERS = [
     # (monitor.rs constant, island marker name, what the arg carries)
     ("MARKER_VIOLATION", "NROS_VIOLATION", "seq << 8 | rule code (RULE_IDS index + 1)"),
@@ -193,7 +208,7 @@ NROS_VIOLATION_MARKERS = [
 # registers them as `sub#N`), drops the stamp's sec when it did not change
 # since that input's last forwarded take, and forwards one take in `keep`.
 # The stamp sits at byte 4 of each sample (a Header or a Time stamp first).
-NROS_CALLBACK_TRACE_RS = os.path.join(ROOT, "third-party/nano-ros/packages/core/nros-node/src/executor/callback_trace.rs")
+NROS_CALLBACK_TRACE_RS = "packages/core/nros-node/src/executor/callback_trace.rs"  # in the nano-ros SDK root
 NROS_TAKE_MARKERS = [
     ("MARKER_TAKE", "NROS_TAKE", "input index << 24 | take seq (nano-ros: slot handle << 24 | seq)"),
     ("MARKER_TAKE_STAMP_SEC", "NROS_TAKE_STAMP_SEC", "source stamp sec (only when it changed for this input)"),
@@ -236,9 +251,10 @@ def fnv1a32(text):
 def nros_violation_table(model):
     """The forwarded nano-ros markers, the rule table and the endpoint hashes,
     read from the pinned monitor.rs and the resolved model."""
-    if not os.path.exists(NROS_MONITOR_RS):
-        sys.exit(f"gen_markers: no {os.path.relpath(NROS_MONITOR_RS, ROOT)} -- is the nano-ros submodule checked out?")
-    src = open(NROS_MONITOR_RS).read()
+    monitor_rs = os.path.join(nros_sdk_root(), NROS_MONITOR_RS)
+    if not os.path.exists(monitor_rs):
+        sys.exit(f"gen_markers: no {monitor_rs} in the nano-ros SDK root")
+    src = open(monitor_rs).read()
     markers = []
     for const, name, arg in NROS_VIOLATION_MARKERS:
         m = re.search(rf"pub const {const}: u32 = (\d+);", src)
@@ -250,9 +266,10 @@ def nros_violation_table(model):
     if not m:
         sys.exit("gen_markers: RULE_IDS not found in the pinned monitor.rs")
     rules = re.findall(r'"([a-z-]+)"', m.group(1))
-    if not os.path.exists(NROS_CALLBACK_TRACE_RS):
-        sys.exit(f"gen_markers: no {os.path.relpath(NROS_CALLBACK_TRACE_RS, ROOT)}")
-    cbt = open(NROS_CALLBACK_TRACE_RS).read()
+    callback_trace_rs = os.path.join(nros_sdk_root(), NROS_CALLBACK_TRACE_RS)
+    if not os.path.exists(callback_trace_rs):
+        sys.exit(f"gen_markers: no {callback_trace_rs} in the nano-ros SDK root")
+    cbt = open(callback_trace_rs).read()
     for const, name, arg in NROS_TAKE_MARKERS:
         m = re.search(rf"pub const {const}: u32 = (\d+);", cbt)
         if not m:
@@ -416,9 +433,9 @@ def window_policy(model, markers):
 
 def knob_registry():
     """(table, name) -> Kconfig symbol, from the pinned nano-ros registry."""
-    p = os.path.join(ROOT, KNOB_REGISTRY)
+    p = os.path.join(nros_sdk_root(), KNOB_REGISTRY)
     if not os.path.exists(p):
-        sys.exit(f"gen_markers: {KNOB_REGISTRY} is missing (git submodule update --init third-party/nano-ros)")
+        sys.exit(f"gen_markers: {p} is missing from the nano-ros SDK root")
     sets = dict(re.findall(r'^set\((NROS_KNOB_(?:KCONFIG_SYMBOL|IMAGE_TABLE|IMAGE_NAME)_[A-Z0-9_]+) (\S+)\)$',
                            open(p).read(), re.M))
     reg = {}

@@ -88,6 +88,20 @@ import time
 T0 = time.monotonic()  # the helper's own start, for the re-arm's phase stamps
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
+
+
+def nros_sdk_root():
+    """The nano-ros SDK root of the island's nros CLI (scripts/nros-cli.sh:
+    `nros locate nano-ros`); $NROS_SDK_ROOT when a recipe already resolved it.
+    The island vendors no nano-ros tree."""
+    root = os.environ.get("NROS_SDK_ROOT")
+    if not root:
+        r = subprocess.run([os.path.join(ROOT, "scripts/nros-cli.sh"), "root"],
+                           capture_output=True, text=True)
+        root = r.stdout.strip()
+        if r.returncode != 0 or not root:
+            sys.exit(f"{os.path.basename(sys.argv[0])}: no nano-ros SDK root: {r.stderr.strip()}")
+    return root
 sys.path.insert(0, os.path.join(ROOT, "src/safety_island_tracing"))
 import island_trace  # noqa: E402
 import violations  # noqa: E402
@@ -111,7 +125,7 @@ SERIAL_FIELDS = ["rx_bytes", "rx_frames", "rx_bad_frames", "rx_partial", "overru
 SERIAL_ERRORS = ["rx_bad_frames", "overruns", "ring_overflows", "framing_errors", "noise_errors",
                  "parity_errors"]
 BOOTREC = "NROS_BOOT_REPORT"
-BOOTREC_TOOL = os.path.join(ROOT, "third-party/nano-ros/scripts/read-boot-report.py")
+BOOTREC_TOOL = "scripts/read-boot-report.py"  # in the nano-ros SDK root
 # src/zephyr_entry/src/assert_record.c, `struct island_assert_record`, all 32-bit
 ASSERT = "island_assert_record"
 ASSERT_FIELDS = ["magic", "count", "file", "line", "uptime_ms", "in_isr", "nested_file", "nested_line"]
@@ -147,7 +161,7 @@ def serial_text(end, pre=None):
 def bootrec_text(elf, dump):
     """bootrec.txt: the pinned decoder's report of the dump (it prints the
     heap at FirstSpin and the running peak, and the arena use)."""
-    r = subprocess.run([sys.executable, BOOTREC_TOOL, elf, dump], capture_output=True, text=True)
+    r = subprocess.run([sys.executable, os.path.join(nros_sdk_root(), BOOTREC_TOOL), elf, dump], capture_output=True, text=True)
     out = r.stdout + "".join(l + "\n" for l in r.stderr.splitlines() if "self-test" not in l)
     return out if out.strip() else f"read-boot-report.py exit {r.returncode}, no output\n"
 

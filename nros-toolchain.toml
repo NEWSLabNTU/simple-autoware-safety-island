@@ -1,0 +1,12 @@
+# The nano-ros toolchain this island builds with (nano-ros book,
+# guide/build/pin-a-commit.md). The island is a nano-ros USER PROJECT: it
+# vendors no nano-ros tree; the `nros` CLI and the SDK root it names
+# (`nros locate nano-ros`) come from an install outside this repository.
+#
+# A commit pin until the 0.6.0-nros12 release is tagged: nros12 re-cut 9.
+# Then this becomes `version = "0.6.0-nros12"` (`nros pin 0.6.0-nros12`).
+#
+# `just doctor` (scripts/check-nros.sh) refuses a CLI that is not this pin.
+[toolchain]
+git = "https://github.com/NEWSLabNTU/nano-ros"
+rev = "7b81934ce678fc737245a8fce3696c5e6266c5b1"
