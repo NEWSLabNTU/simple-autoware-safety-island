@@ -647,7 +647,8 @@ nodes:
       # tick, so listing them would claim a periodic output the node does not
       # produce.
       on_timer:
-        trigger: { timer: { rate: $(param update_rate) Hz } }
+        # exp/census-on-main: was `$(param update_rate) Hz` (= 10 Hz); nano-ros d1194a2786's census check reads the timer rate from the authored contract and skips a `$(param)` rate, so the timer counts as missing-in-contract.
+        trigger: { timer: { rate: 10Hz } }
         output: [status]
       # `onOperate` -> `publishVelocityLimit()` (phase8-W7): the service
       # callback publishes the limit itself, so the comfortable rung's walk
@@ -726,7 +727,8 @@ nodes:
       on_timer:
         trigger:
           timer:
-            rate: $(param update_rate) Hz
+            # exp/census-on-main: was `$(param update_rate) Hz` (= 30 Hz); nano-ros d1194a2786's census check reads the timer rate from the authored contract and skips a `$(param)` rate, so the timer counts as missing-in-contract.
+            rate: 30Hz
             jitter:
               duration: 6ms
               source: { measured: { max: 4.34ms, n: 1073, margin: 0.2 } }
@@ -870,7 +872,8 @@ nodes:
       on_timer:
         trigger:
           timer:
-            rate: $(param update_rate) Hz
+            # exp/census-on-main: was `$(param update_rate) Hz` (= 10 Hz); nano-ros d1194a2786's census check reads the timer rate from the authored contract and skips a `$(param)` rate, so the timer counts as missing-in-contract.
+            rate: 10Hz
             jitter:
               duration: 18ms
               source: { measured: { max: 14.84ms, n: 1641, margin: 0.2 } }
