@@ -188,6 +188,14 @@ project's board conf uses.
 - **Reset with `-M halt -c "reset halt" -c "go"`.** A plain `pyocd reset` leaves
   the core in **Lockup** on this board; that is an artefact of the reset
   sequence, not a firmware fault.
+- **2026-12-02, on the AGX Orin host (aarch64, the RTSS demo bench):**
+  `pyocd cmd -t s32k344 -M halt -c "reset halt" -c "go"` did NOT reboot the
+  island (no new boot, counters kept counting). `pyocd reset -t s32k344 -m hw`
+  (the hardware reset line) rebooted it cleanly, with no Lockup. Use `-m hw`
+  to reboot the island; keep the halt form for a halted attach.
+- `just board-peer` takes positional arguments: `just board-peer /dev/ttyUSB0`,
+  not `tty=/dev/ttyUSB0` (that passes the literal string as the port, and the
+  router fails to open it without saying so).
 - Flash writes run ~45–65 kB/s.
 - pyocd **breakpoints are unreliable here** — breakpoints at `main`, `z_cstart`
   and others were set successfully and silently never hit, while PC sampling
@@ -230,10 +238,10 @@ run reads back empty: `CONFIG_SEGGER_RTT_BUFFER_SIZE_UP=16384`.
   `k_malloc`, so zenoh's buffers come from `CONFIG_HEAP_MEM_POOL_SIZE`". That
   stopped being true at nano-ros phase-391 W3. `z_malloc` and Rust's
   `__rust_alloc` both funnel through `nros_platform_alloc`
-  (`third-party/nano-ros/packages/platform/nros-platform-zephyr/src/platform.c:182`)
+  (nano-ros `packages/platform/nros-platform-zephyr/src/platform.c:182`)
   into one rlsf arena in `nros-platform/src/zephyr_heap.rs`, sized by
   `CONFIG_NROS_ZEPHYR_HEAP_SIZE`. nano-ros says it flatly in
-  `third-party/nano-ros/zephyr/Kconfig:1372-1373`: "CONFIG_HEAP_MEM_POOL_SIZE
+  nano-ros `zephyr/Kconfig:1372-1373`: "CONFIG_HEAP_MEM_POOL_SIZE
   does NOT govern application allocation any more; this does." So:
   - Raising `CONFIG_HEAP_MEM_POOL_SIZE` to cure an allocation failure under
     zenoh does nothing. Raise `CONFIG_NROS_ZEPHYR_HEAP_SIZE`.
@@ -433,7 +441,7 @@ sourced fresh, and on TCP port 7449, not 7447). The board then opened a zenoh
 session on every boot, 6 of 6, each within a second of reset, and began
 registering entities (the router log shows the island's liveliness tokens on
 `@ros2_lv/10/...`). The "one run in three" flakiness recorded for the talker
-in `rtss-work-2026-demo:experiments/serial-interop/README.md` did not appear with this image and
+in `2026-rtss-work-demo:experiments/serial-interop/README.md` did not appear with this image and
 router. Registration then failed in `stop_mode_operator`'s `gear` publisher, the
 image's third TRANSIENT_LOCAL publisher. nano-ros's retention pool is 2 when
 the contract states no durability. The component object read over SWD holds
@@ -452,7 +460,7 @@ record that they were declared.
 /rosout
 ```
 
-Two trace reads, both in `rtss-work-2026-demo:experiments/serial-interop/w7/`:
+Two trace reads, both in `2026-rtss-work-demo:experiments/serial-interop/w7/`:
 
 - The W1 image (thread switches on) filled its 16 KiB buffer 31 ms after
   boot, before the first heartbeat. In that window `main` is woken once per

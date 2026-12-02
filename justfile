@@ -1,60 +1,41 @@
 # Autoware Safety Island Example — task runner.
 #
 # Environment: `direnv allow` (see .envrc) sources ROS 2 Humble, the Autoware
-# install, the nano-ros activate.sh and the play_launch overlay, and checks the
-# prerequisites; without direnv, source those four by hand. Every recipe still
-# sources what it needs, so it also works from a bare shell.
+# install and the play_launch overlay, resolves the nros CLI, and checks the
+# prerequisites. Every recipe still sources what it needs, so it also works
+# from a bare shell.
 #
 #   just setup        one-time prep (play_launch install, generated inputs)
 #   just build        build the island (native)
 #   just board-build  build the island for the MR-CANHUBK344
 #
-# Prerequisites NOT installed here: ROS 2 Humble and Autoware 1.5.0.
-# play_launch IS installed by `just setup` (onto PATH). `just doctor` verifies.
+# Prerequisites NOT installed here: ROS 2 Humble, Autoware 1.5.0, and the
+# nano-ros toolchain nros-toolchain.toml pins. play_launch IS installed by
+# `just setup` (onto PATH). `just doctor` verifies all of them.
 #
-# nano-ros resolves to the PINNED SUBMODULE, not a sibling checkout. That is the
-# tree this repo commits a specific revision of, and the one whose sources the
-# west module compiles -- a sibling default let the codegen CLI and the CMake
-# package come from one tree while the module sources came from another, which
-# is precisely the stale-CLI drift packages/cli/CLAUDE.md warns about.
-# Override with NANO_ROS_ALLOW_EXTERNAL_ROOT=1 NANO_ROS_ROOT=<path>.
+# The island is a nano-ros USER PROJECT: it vendors no nano-ros tree. The
+# `nros` CLI comes from $NROS_CLI, else PATH (scripts/nros-cli.sh says how to
+# install the pinned one), and NROS_ROOT is the SDK root THAT CLI names
+# (`nros locate nano-ros`): the cmake package, the Zephyr module and the helper
+# scripts the recipes call. One CLI, one tree, so the codegen and the sources a
+# build compiles cannot come from two places. scripts/check-nros.sh (`just
+# doctor`) holds the CLI to the pin.
 #
-# 2026-08-26: the plain `env("NANO_ROS_ROOT", <submodule>)` form let an
-# INHERITED value win, and a value inherited from the shell that launched a
-# tool is indistinguishable from one typed on purpose. This repo spent a
-# session with NANO_ROS_ROOT (and cmake's nano_ros_ROOT) both silently naming
-# the SIBLING checkout while every recipe printed
-# `scripts/build/cargo.sh: <sibling>/nano-ros/...: No such file or
-# directory` and carried on. .envrc guards the interactive path; this guards
-# the ones that never source it -- CI, an agent's tool shell, a bare `just`.
-# An override now has to name itself, which cannot happen by inheritance.
+# The value is resolved when the justfile loads; with no CLI it is empty and
+# every recipe that needs it fails on `scripts/nros-cli.sh`'s message.
 # source_directory(), not justfile_directory(): imported as a module (the
 # demo's `mod island`, `just island::board-build`) the latter names the
-# IMPORTING justfile's directory, so the submodule path missed and the root
-# fell to an inherited NANO_ROS_ROOT, or to nothing under `env -i`.
-NROS_ROOT := if env("NANO_ROS_ALLOW_EXTERNAL_ROOT", "") == "1" {
-    env("NANO_ROS_ROOT", env("NROS_REPO_DIR", source_directory() / "third-party/nano-ros"))
-} else if path_exists(source_directory() / "third-party/nano-ros/activate.sh") == "true" {
-    source_directory() / "third-party/nano-ros"
-} else {
-    env("NANO_ROS_ROOT", source_directory() / "third-party/nano-ros")
-}
-# cmake's find_package(nano_ros) hint. Honoured OVER CMAKE_PREFIX_PATH, so a
-# stale value resolves the cmake package to a different tree than the CLI --
-# the two halves of one build disagreeing with no diagnostic. Pin it to match.
+# IMPORTING justfile's directory.
+export NROS_CLI := shell('"$1" cli 2>/dev/null || true', source_directory() / "scripts/nros-cli.sh")
+NROS_ROOT := shell('"$1" root 2>/dev/null || true', source_directory() / "scripts/nros-cli.sh")
+# cmake's find_package(nano_ros) hint, honoured OVER CMAKE_PREFIX_PATH: pinned
+# to the same tree, so an inherited value from a shell that once sourced some
+# nano-ros checkout's activate.sh cannot redirect the cmake half of a build.
 export nano_ros_ROOT := NROS_ROOT
-# nano-ros phase-484 W1 (RFC-0103 D6) retired NANO_ROS_ROOT as an ENVIRONMENT
-# name: its cmake package now refuses to configure while the variable is set
-# ("the ENVIRONMENT variable NANO_ROS_ROOT is retired"), and NROS_REPO_DIR is
-# the one environment name for the root. So the just variable is NROS_ROOT
-# (it was NANO_ROS_ROOT; just refuses to unexport a name it also defines), its
-# resolution and the NANO_ROS_ALLOW_EXTERNAL_ROOT=1 NANO_ROS_ROOT=<path>
-# override are unchanged, and what a recipe's processes inherit is
-# NROS_REPO_DIR naming the same tree, never NANO_ROS_ROOT (a direnv shell from
-# before this change still exports it). A nested `just` under the override
-# therefore finds the root in NROS_REPO_DIR, which the outer recipe exported.
+# NROS_REPO_DIR names a nano-ros CHECKOUT (a contributor's); a user project
+# has none, and an inherited one is exactly the cross-tree drift above.
+unexport NROS_REPO_DIR
 unexport NANO_ROS_ROOT
-export NROS_REPO_DIR := NROS_ROOT
 # Optional: a play_launch SOURCE checkout to build+install from. Unset (the
 # default) means `just setup` installs the published package instead.
 PLAY_LAUNCH_REPO := env("PLAY_LAUNCH_REPO", "")
@@ -99,22 +80,13 @@ doctor:
     #!/usr/bin/env bash
     set -u
     ok=1
-    # The recipes call the PINNED checkout's own CLI by path (board-env.sh,
-    # board-build), never a PATH lookup -- so check that binary, not whatever
-    # `nros` an activate.sh or ~/.nros/bin put first on PATH. The message uses
-    # the justfile value: $NANO_ROS_ROOT is not exported, and under `set -u`
-    # expanding it killed this recipe instead of reporting.
-    #
-    # phase9-U4 (tooling picked up another checkout silently): present is not
-    # enough. A CLI built from another commit, or one another checkout put
-    # first on PATH, still runs; a nested
-    # nano-ros submodule left behind by a non-recursive `git submodule update`
-    # surfaces later as a --locked Cargo.lock error. scripts/check-nros-fresh.sh
-    # checks the pin, the nested submodules the build reads, and both host
-    # tools against their sources, and prints the command for each finding.
-    scripts/check-nros-fresh.sh "{{NROS_ROOT}}" || ok=0
+    # The nros CLI against nros-toolchain.toml (scripts/check-nros.sh): a
+    # release pin needs that release, a commit pin a CLI built from that
+    # commit, and the CLI's SDK root is the tree every recipe builds against.
+    # Its last line names the toolchain, the record of which nano-ros the
+    # island was built with.
+    scripts/check-nros.sh || ok=0
     command -v cmake >/dev/null || { echo "MISSING: cmake"; ok=0; }
-    [ -d "{{NROS_ROOT}}/cmake" ] || { echo "MISSING: NANO_ROS_ROOT ({{NROS_ROOT}}) is not a nano-ros checkout"; ok=0; }
     [ -f /opt/ros/humble/setup.bash ] || { echo "MISSING: /opt/ros/humble"; ok=0; }
     [ -f /opt/autoware/1.5.0/setup.bash ] || { echo "MISSING: /opt/autoware/1.5.0 (the host-side Autoware the island runs against)"; ok=0; }
     if ! command -v {{PLAY_LAUNCH}} >/dev/null; then
@@ -129,13 +101,13 @@ doctor:
     # The host gate (run-board.sh's RB_GATE, through gate-rt) runs SCHED_FIFO 20
     # only when this shell's rtprio limit allows it, else SCHED_OTHER with a
     # line in gate.stdout. A warning: every measured round so far ran it
-    # SCHED_OTHER. The limits.d line is in rtss-work-2026-demo:docs/demo-runbook.md
+    # SCHED_OTHER. The limits.d line is in 2026-rtss-work-demo:docs/demo-runbook.md
     # section 4 (phase9-W21).
     rtprio="$(ulimit -r)"
     if [ "$rtprio" = unlimited ] || [ "$rtprio" -ge 20 ] 2>/dev/null; then
         echo "rtprio: ulimit -r $rtprio (the host gate can run SCHED_FIFO 20)"
     else
-        echo "  WARNING: ulimit -r is $rtprio -- the host availability gate will run SCHED_OTHER, not SCHED_FIFO 20 (rtss-work-2026-demo:docs/demo-runbook.md, 'Real-time limits')"
+        echo "  WARNING: ulimit -r is $rtprio -- the host availability gate will run SCHED_OTHER, not SCHED_FIFO 20 (2026-rtss-work-demo:docs/demo-runbook.md, 'Real-time limits')"
     fi
     # The display RViz and the demo UI use: a warning, not a failure (the
     # board and CI paths need no display). A headless shell made the demo UI
@@ -177,7 +149,7 @@ sync:
     #!/usr/bin/env bash
     set -e
     source /opt/ros/humble/setup.bash
-    source "{{NROS_ROOT}}/activate.sh"
+    source scripts/nros-cli.sh
     # The configure stamps of the layout before the nano-ros pin of
     # 2026-11-10, when each entry package held its own system.toml: an image
     # is now `safety_island_bringup:<id>`, and a stale `<entry>__<id>` stamp
@@ -305,7 +277,7 @@ l4-msgs:
     #!/usr/bin/env bash
     set -e
     source /opt/ros/humble/setup.bash
-    source "{{NROS_ROOT}}/activate.sh" >/dev/null
+    source scripts/nros-cli.sh
     export NROS_INTERFACE_SEARCH_PATH=$PWD/src
     out=$PWD/build/l4-msgs
     mkdir -p "$out"
@@ -324,7 +296,7 @@ l4-msgs:
       <depend>autoware_vehicle_msgs</depend>
     </package>
     XML
-    "{{NROS_ROOT}}/packages/cli/target/release/nros" interface generate all \
+    "{{NROS_CLI}}" interface generate all \
         --manifest "$out/package.xml" -o "$out/gen" \
         --codegen-config "$PWD/nros-codegen.toml" --force
     python3 - "$out/gen" <<'PY'
@@ -363,7 +335,7 @@ zephyr-build: sync
     # Capabilities from system.toml, as board-build does (see the note there).
     caps="$PWD/build/nros/nros_capabilities.cmake"
     mkdir -p "$(dirname "$caps")"
-    "{{NROS_ROOT}}/packages/cli/target/release/nros" config show \
+    "{{NROS_CLI}}" config show \
         --workspace "$PWD" --system {{BRINGUP}} --format cmake > "$caps"
     # Name the `nros` Zephyr module -- THIS submodule -- on the command line.
     #
@@ -470,12 +442,17 @@ zephyr-setup: (_zephyr-provision "3.7")
 _zephyr-provision line:
     #!/usr/bin/env bash
     set -e
-    root="{{NROS_ROOT}}"
-    nros="$root/packages/cli/target/release/nros"
+    source scripts/nros-cli.sh
+    root="$NROS_SDK_ROOT"
+    nros="$NROS_CLI"
     index="$root/nros-sdk-index.toml"
-    if [ ! -x "$nros" ]; then
-        echo "[zephyr-provision] building the nros CLI first..."
-        (cd "$root" && just setup-cli)
+    # Step 1 runs nano-ros's contributor recipe, so it needs the SDK root to be
+    # a CHECKOUT (a commit pin's tree, or a path pin). A release's SDK root has
+    # no justfile; there, `nros setup zephyr` provisions the workspace.
+    if [ ! -f "$root/justfile" ]; then
+        echo "[zephyr-provision] $root is a release SDK root (no justfile); provision the Zephyr workspace with:" >&2
+        echo "[zephyr-provision]   $nros setup zephyr" >&2
+        exit 1
     fi
     ws="${NROS_ZEPHYR_WORKSPACE:-$("$root/scripts/lib/zephyr-workspace.sh" --version {{line}} resolve-or-default)}"
     # 1. The west workspace. `just zephyr setup` is nano-ros's only provisioner
@@ -578,7 +555,7 @@ board-doctor:
     done
     cfg="{{BOARD_BUILD_DIR}}/zephyr/.config"
     if [ -f "$cfg" ]; then
-        link=ethernet; grep -q '^CONFIG_NROS_TRANSPORT_SERIAL=y' "$cfg" && link=serial
+        link=ethernet; grep -q '^CONFIG_NROS_ZENOH_LINK_SERIAL=y' "$cfg" && link=serial
         img_dom="$(conf_dom "$cfg")"
         printf '  %-9s %-44s %s\n' domain "image {{BOARD_BUILD_DIR}} ($link)" "${img_dom:-0 (Kconfig default)}"
         doms+=("${img_dom:-0}")
@@ -708,7 +685,7 @@ board-build: sync
     # exactly an initial-cache file for `-C`. Nothing here restates the list.
     caps="$PWD/build/nros/nros_capabilities.cmake"
     mkdir -p "$(dirname "$caps")"
-    "{{NROS_ROOT}}/packages/cli/target/release/nros" config show \
+    "{{NROS_CLI}}" config show \
         --workspace "$PWD" --system {{BRINGUP}} --format cmake > "$caps"
     # hal_nxp is NOT in nano-ros's west-4.4 allowlist, on purpose:
     # `nros-sdk-index.toml` `[zephyr_module.hal_nxp]` says "no build in this
@@ -860,7 +837,7 @@ priority-check board="0":
 # CARLA demo C5: the booth image, the gate image plus snippet island-booth
 # (src/zephyr_entry/snippets/island-booth: CONFIG_ISLAND_LED=y, the MRM state on
 # the board's RGB LED and a heartbeat on CAN LED0; C6: CONFIG_ISLAND_BUTTONS=y,
-# SW1/SW2 recorded for the act; rtss-work-2026-demo:docs/design/carla-island-demo.md
+# SW1/SW2 recorded for the act; 2026-rtss-work-demo:docs/design/carla-island-demo.md
 # section 3),
 # into build-board-booth. build-board, the gate image, is not touched.
 #
@@ -906,7 +883,7 @@ board-build-diag *conf:
 # (once over 6 min). The venv keeps the system site-packages (ROS, numpy and
 # the rest still resolve as before); pyocd, pyelftools and their dependencies
 # are installed into it even where ~/.local has them (--ignore-installed).
-# rtss-work-2026-demo:tools/eval/run-board.sh puts <venv>/bin first on PATH
+# 2026-rtss-work-demo:tools/eval/run-board.sh puts <venv>/bin first on PATH
 # when <venv>/bin/pyocd exists (RB_VENV, default this checkout's
 # .venv-board). Versions match the host's: pyocd 0.44.0, pyelftools 0.32.
 board-venv venv=".venv-board":
@@ -1023,7 +1000,7 @@ _island-image-check target:
 
 # The zephyr island's cyclone profile is COMPILE-TIME: env CYCLONEDDS_URI
 # never reaches zephyr.exe (native_sim getenv sees no host environment —
-# nano-ros issue 0367). It is baked via CONFIG_NROS_CYCLONE_CONFIG_XML in
+# nano-ros issue 0367). It is baked via CONFIG_NROS_CYCLONEDDS_CONFIG_XML in
 # src/native_sim_entry/prj-cyclonedds.conf; edit there + `just zephyr-build`.
 
 # The CI job locally (.github/check-contracts.sh): `play_launch check` on every

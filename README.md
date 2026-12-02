@@ -41,7 +41,7 @@ Cyclone DDS, the native_sim island's profile compiled in
 (`CONFIG_NROS_CYCLONE_CONFIG_XML`, nano-ros issue 0367). Autoware's stock
 MRM nodes are disabled by the demo's overlay, so the island is the only MRM
 path; the demo itself (the L3 container, the acts, the CARLA booth) is
-NEWSLabNTU/rtss-work-2026-demo.
+NEWSLabNTU/2026-rtss-work-demo.
 
 - Topic contract: the `topics:` section of
   [safety_island.contract.yaml](src/safety_island_bringup/launch/safety_island.contract.yaml) (SSoT).
@@ -82,18 +82,32 @@ docs/
 
 - ROS 2 Humble (`.msg` parsing by the codegen, and the host-side tools).
 - Autoware 1.5.0 host install (`/opt/autoware/1.5.0`) (the doctor checks it).
-- nano-ros -- pinned as the `third-party/nano-ros` submodule, which wins
-  over a sibling checkout or an inherited `$NANO_ROS_ROOT` (resolution order
-  in `scripts/env.sh`; an override needs `NANO_ROS_ALLOW_EXTERNAL_ROOT=1`).
-  The submodule commands and the `setup-cli` / `setup-launch-resolve` steps
-  are in [docs/demo-runbook.md](docs/demo-runbook.md), sections 2-3.
-  Provides the `nros` CLI and the cmake package.
+- nano-ros -- an installed toolchain; the island is a nano-ros user project
+  and vendors no nano-ros tree. `nros-toolchain.toml` pins the toolchain
+  (today the nros12 re-cut 9 commit, `7b81934ce6`; the 0.6.0-nros12 release
+  once it is tagged). The recipes use `$NROS_CLI`, else the `nros` on PATH,
+  and take the SDK root (cmake package, Zephyr module, helper scripts) from
+  that CLI (`nros locate nano-ros`). `just doctor` refuses a CLI that is not
+  the pinned one. To install it:
+
+  ```sh
+  # a release pin (version = "...")
+  curl -fsSL https://raw.githubusercontent.com/NEWSLabNTU/nano-ros/main/scripts/install.sh \
+      | sh -s -- --version <version>
+  # a commit pin (git/rev): build that commit OUTSIDE this repository
+  git clone https://github.com/NEWSLabNTU/nano-ros ~/src/nros-<rev>
+  git -C ~/src/nros-<rev> checkout <rev>
+  ~/src/nros-<rev>/scripts/bootstrap.sh --no-prompt
+  export NROS_CLI=~/src/nros-<rev>/packages/cli/target/release/nros
+  ```
+
+  `scripts/nros-cli.sh` and `scripts/check-nros.sh` say the rest.
 - `just` (task runner), `direnv` (optional but assumed by `.envrc`).
 - play_launch — **installed by `just setup`**, not a manual prerequisite. It
   checks the island's contract; >= 0.36.0 (the CI pin) is required. To install from a source
   checkout instead of the package index: `PLAY_LAUNCH_REPO=<path> just setup`.
 
-`direnv allow` sources ROS 2, Autoware and nano-ros, and
+`direnv allow` sources ROS 2 and Autoware, resolves the nros CLI, and
 reports anything missing; `just doctor` gives the same verdict on demand.
 
 ## Quick start (native island)
@@ -101,7 +115,7 @@ reports anything missing; `just doctor` gives the same verdict on demand.
 The board demo (the RTSS path: the island on the MR-CANHUBK344, Autoware on
 zenoh in a container): [docs/demo-runbook.md](docs/demo-runbook.md) sets up
 and builds the island and the board image; the host side and the acts run from
-NEWSLabNTU/rtss-work-2026-demo (its docs/demo-runbook.md).
+NEWSLabNTU/2026-rtss-work-demo (its docs/demo-runbook.md).
 The native island below is the fast development loop.
 
 ```sh
@@ -120,9 +134,9 @@ link — open question, gates any non-bench deployment),
 [phase-14](docs/roadmap/phase-14-repo-split.md) (the evaluation leaves this
 repo). The RTSS@Work 2026 takeover demo and its evaluation (the L3 container,
 the CARLA booth demo, the acts, the experiment runs, phases 6-9) live in
-[NEWSLabNTU/rtss-work-2026-demo](https://github.com/NEWSLabNTU/rtss-work-2026-demo),
+[NEWSLabNTU/2026-rtss-work-demo](https://github.com/NEWSLabNTU/2026-rtss-work-demo),
 which holds this repo as its submodule `third-party/safety-island`; this
-repo's docs cite its files as `rtss-work-2026-demo:<path>`.
+repo's docs cite its files as `2026-rtss-work-demo:<path>`.
 
 ## Porting conventions
 

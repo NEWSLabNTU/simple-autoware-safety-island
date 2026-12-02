@@ -24,7 +24,7 @@
 #
 # Every contract here is the island's own, under src/. The evaluation's
 # contracts (the L3 demo composition, the L4 design stages, the island
-# variants) and their expected verdicts moved to NEWSLabNTU/rtss-work-2026-demo
+# variants) and their expected verdicts moved to NEWSLabNTU/2026-rtss-work-demo
 # in phase 14 P2, which checks them against this repo as a submodule.
 set -u
 cd "$(dirname "$0")/.."

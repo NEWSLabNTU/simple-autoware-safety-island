@@ -40,7 +40,7 @@ uint32_t island_supervisor_handover(uint32_t slot, uint32_t period_ms);
 // The operator's tick is not running, while its level still spins. 2
 // (floor-inject stall-after): the same, but only once this node has taken
 // the braking command over from the supervisor's direct path (the handover).
-// 3 (floor-inject stall-now, rtss-work-2026-demo phase 10 A1): from the next
+// 3 (floor-inject stall-now, 2026-rtss-work-demo phase 10 A1): from the next
 // tick whatever the state, so the rung's output is already silent when the
 // HPC loss is detected and the image's hazard observer judges the
 // emergency rung's route a miss (hazard-route-runtime).

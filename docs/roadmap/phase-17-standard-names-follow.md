@@ -171,4 +171,4 @@ play_launch carrying rlm's R+1 release.
   (`degradation level 'x': settle = ... derived by vehicle.braking`, then
   `entry_speed`, `decel`, `jerk`, `response` lines); the evaluation's
   `analysis.py` reads that form beside the old one-line form
-  (rtss-work-2026-demo).
+  (2026-rtss-work-demo).

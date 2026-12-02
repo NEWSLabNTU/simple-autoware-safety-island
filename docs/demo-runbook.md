@@ -8,10 +8,10 @@ rmw_zenoh_cpp in a container. This file sets up and builds the island side:
 the nano-ros tools, play_launch, the Zephyr 4.4 toolchain, the model and the
 board image (sections 0-6). The host side (the Autoware image, the host
 overlay, the real-time limits, the acts, the host traps and the validation
-record of the acts) is in NEWSLabNTU/rtss-work-2026-demo, which holds this
+record of the acts) is in NEWSLabNTU/2026-rtss-work-demo, which holds this
 repo as its submodule `third-party/safety-island`:
-rtss-work-2026-demo:docs/demo-runbook.md (section 7 below). A path written
-`rtss-work-2026-demo:<path>` is in that repo. The earlier Cyclone/native_sim
+2026-rtss-work-demo:docs/demo-runbook.md (section 7 below). A path written
+`2026-rtss-work-demo:<path>` is in that repo. The earlier Cyclone/native_sim
 demo (phases 2-7) is retired (phase 14); its recipes are gone.
 
 ## 0. The one rule: a clean shell
@@ -22,12 +22,12 @@ built copy of an Autoware overlay carries it ahead of `/opt/autoware/1.5.0`.
 
 - Run every step below through `scripts/ienv.sh '<command>'`: `env -i` with a
   minimal PATH, then `scripts/env.sh` for this checkout only, so an inherited
-  `NANO_ROS_ROOT`, another worktree's direnv or a sibling nano-ros cannot
-  reach the build. From a rtss-work-2026-demo checkout the same script is
+  `NROS_REPO_DIR`, another worktree's direnv or a nano-ros checkout cannot
+  reach the build. From a 2026-rtss-work-demo checkout the same script is
   `third-party/safety-island/scripts/ienv.sh`; it `cd`s into the island
   checkout first.
 - The Autoware checks of the host side run under `env -i` too
-  (rtss-work-2026-demo:docs/demo-runbook.md section 0).
+  (2026-rtss-work-demo:docs/demo-runbook.md section 0).
 
 ## 1. Prerequisites (machine level)
 
@@ -43,43 +43,50 @@ built copy of an Autoware overlay carries it ahead of `/opt/autoware/1.5.0`.
 
 The host side's own prerequisites (rmw_zenoh_cpp 0.1.10, Docker, pyserial,
 the serial adapter, an X display) are in
-rtss-work-2026-demo:docs/demo-runbook.md section 1.
+2026-rtss-work-demo:docs/demo-runbook.md section 1.
 
-## 2. Clone and submodules
+## 2. Clone
 
 ```sh
 git clone https://github.com/NEWSLabNTU/simple-autoware-safety-island.git
 cd simple-autoware-safety-island
-git submodule update --init third-party/nano-ros
-git -C third-party/nano-ros submodule update --init \
-    packages/cli/third-party/play_launch packages/rmw/zenoh/zpico-sys/zenoh-pico
 ```
 
-Not `--recursive`: that also clones nano-ros's PX4, NuttX, Cyclone, XRCE and
-QEMU trees, none of which this build reads. The nano-ros clone is large (it
-took over 20 min from GitHub here; `--reference <an existing nano-ros
-clone>` makes it seconds).
+No submodules: the island is a nano-ros user project and vendors no nano-ros
+tree (section 3).
 
-## 3. The nano-ros tools
+## 3. The nano-ros toolchain
+
+`nros-toolchain.toml` pins it. A release pin (`version = "..."`) installs
+with nano-ros's installer, into `~/.nros`:
 
 ```sh
-scripts/ienv.sh '(cd third-party/nano-ros && just setup-cli)'
-scripts/ienv.sh '(cd third-party/nano-ros && just setup-launch-resolve)'
+curl -fsSL https://raw.githubusercontent.com/NEWSLabNTU/nano-ros/main/scripts/install.sh \
+    | sh -s -- --version <version>
 ```
 
-About a minute with a warm sccache. Re-run both after any change of the
-nano-ros pin or of its play_launch submodule; `just doctor` says which.
+A commit pin (`git`/`rev`, used until the release it stands in for is
+tagged) is built from a clone OUTSIDE this repository and named in
+`NROS_CLI`, which `scripts/ienv.sh` passes through:
 
-- After `setup-launch-resolve` the doctor warns that play_launch has a
-  modified `src/ros-launch-resolve/parser/Cargo.lock`. Harmless at this pin
-  (nano-ros issue 1863, fixed after it); `git -C
-  third-party/nano-ros/packages/cli/third-party/play_launch checkout
-  src/ros-launch-resolve/parser/Cargo.lock` clears it.
-- Build and check the resolver in the same locale. At this pin its
-  freshness stamp sorts in the caller's locale, so a resolver built under
-  `C.UTF-8` (what `scripts/ienv.sh` sets) reads STALE to
-  `check-launch-resolve-fresh.sh` under `en_US.UTF-8` (nano-ros issue 1869,
-  fixed after this pin). `just doctor` accepts either.
+```sh
+git clone https://github.com/NEWSLabNTU/nano-ros <dir>
+git -C <dir> checkout <rev>
+<dir>/scripts/bootstrap.sh --no-prompt     # the CLI and nros-launch-resolve
+export NROS_CLI=<dir>/packages/cli/target/release/nros
+```
+
+The native_sim image (`just zephyr-build`, Cyclone DDS) also needs the
+Cyclone source the toolchain names; with a commit pin it is the clone's
+submodule, which bootstrap.sh does not fetch:
+
+```sh
+$NROS_CLI setup --source cyclonedds-src
+```
+
+`just doctor` (scripts/check-nros.sh) holds the CLI to the pin: the release's
+version string, or the commit, the CLI's source stamp and a clean clone. Its
+last nros line names the toolchain the island builds with.
 
 ## 4. play_launch and the doctor
 
@@ -95,10 +102,10 @@ version. A source build instead of the package index:
 `PLAY_LAUNCH_REPO=<checkout> just setup-play-launch force`.
 
 `just doctor` ends in `doctor: OK (...)`. Its findings each name their
-command, in order: the nano-ros pin, the nested submodules, `setup-cli`,
-`setup-launch-resolve`, play_launch, cmake, GNU parallel, ROS, Autoware. Two
+command, in order: the nros CLI against nros-toolchain.toml, play_launch,
+cmake, GNU parallel, ROS, Autoware. Two
 warnings do not fail it: no X server, and the real-time limit of the host gate
-(rtss-work-2026-demo:docs/demo-runbook.md section 4).
+(2026-rtss-work-demo:docs/demo-runbook.md section 4).
 
 ## 5. The Zephyr 4.4 toolchain
 
@@ -133,7 +140,7 @@ scripts/ienv.sh 'just board-build'   # build-board/zephyr/zephyr.elf (runs sync 
 
 - `just sync` prints `no producer for <node> (metadata probe run failed ...
   declare_parameter (code=-16))` for the island's nodes and then `sync:
-  done.`: known and harmless at this pin (rtss-work-2026-demo:docs/roadmap/phase-9-rtss-demo-open-items.md,
+  done.`: known and harmless at this pin (2026-rtss-work-demo:docs/roadmap/phase-9-rtss-demo-open-items.md,
   section 5, item 4).
 - `just board-build` exits 0 and ends with the rom and ram reports; the
   linker's own table is the footprint of record. Validated build: FLASH
@@ -146,10 +153,10 @@ scripts/ienv.sh 'just board-build'   # build-board/zephyr/zephyr.elf (runs sync 
 
 ## 7. The host side and the acts
 
-In a rtss-work-2026-demo checkout, its submodule at this repo's commit
+In a 2026-rtss-work-demo checkout, its submodule at this repo's commit
 (`git -C third-party/safety-island log -1`), the island built there by
 sections 2-6 (`just island::<recipe>` runs this repo's recipes from it):
-rtss-work-2026-demo:docs/demo-runbook.md has the Autoware image, the host
+2026-rtss-work-demo:docs/demo-runbook.md has the Autoware image, the host
 overlay, the evaluation contract check, the real-time limits of the host
 gate, the acts (`tools/eval/run-board.sh`, one act or several on one boot),
 the host traps and the validation record of the acts.

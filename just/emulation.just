@@ -33,7 +33,7 @@ qemu-build: sync
     # Capabilities from system.toml, as board-build does.
     caps="$PWD/build/nros/nros_capabilities.cmake"
     mkdir -p "$(dirname "$caps")"
-    "{{NROS_ROOT}}/packages/cli/target/release/nros" config show \
+    "{{NROS_CLI}}" config show \
         --workspace "$PWD" --system {{BRINGUP}} --format cmake > "$caps"
     source "{{NROS_ROOT}}/scripts/lib/zephyr-module.sh"
     nros_module="$(nros_zephyr_module_root "{{NROS_ROOT}}")"
@@ -42,7 +42,7 @@ qemu-build: sync
     # are not passed. (ZPICO_* cargo knobs reach build.rs from the env as is.)
     EXTRA=()
     for k in CONFIG_MAIN_STACK_SIZE \
-             CONFIG_NROS_ZEPHYR_TASK_STACK_SIZE CONFIG_NROS_ZEPHYR_TASK_SLOTS \
+             CONFIG_NROS_ZEPHYR_TASK_STACK_BYTES CONFIG_NROS_ZEPHYR_TASK_SLOTS \
              CONFIG_MAX_PTHREAD_MUTEX_COUNT CONFIG_MAX_PTHREAD_COND_COUNT; do
         [ -n "${!k:-}" ] && EXTRA+=("-D${k}=${!k}")
     done
@@ -53,12 +53,11 @@ qemu-build: sync
     [ -n "${CONFIG_NROS_ZEPHYR_HEAP_SIZE:-}" ] && \
         EXTRA+=("-DNROS_OVERRIDE_ZEPHYR_HEAP_SIZE=${CONFIG_NROS_ZEPHYR_HEAP_SIZE}")
     [ ${#EXTRA[@]} -gt 0 ] && echo "qemu-build: env overrides -> ${EXTRA[*]}"
-    # nano_ros_DIR is named, not left to the CMakeLists default (the
-    # submodule): with NANO_ROS_ALLOW_EXTERNAL_ROOT=1 NANO_ROS_ROOT=<clone>
-    # the cmake package, the Zephyr module and the CLI then all come from ONE
-    # tree. Without it an external root got the submodule's cmake modules and
-    # the clone's Zephyr module (phase7-W8, testing a nano-ros change before
-    # it merged). With the default root the value is the default, unchanged.
+    # nano_ros_DIR is named, not left to the CMakeLists default: the cmake
+    # package, the Zephyr module and the CLI then all come from ONE tree, the
+    # SDK root of the island's CLI (scripts/nros-cli.sh). Without it a build
+    # once got one tree's cmake modules and another's Zephyr module
+    # (phase7-W8, testing a nano-ros change before it merged).
     # Snippet form, so src/qemu_entry/boards/mps2_an385.conf is applied. No
     # hal_nxp: this SoC is an ARM CMSDK part, not an NXP one.
     # The build log is kept: the linker's region table is in it, and
@@ -135,7 +134,7 @@ qemu-run secs="40":
     set -euo pipefail
     elf="{{QEMU_BUILD_DIR}}/zephyr/zephyr.elf"
     [ -f "$elf" ] || { echo "qemu-run: no $elf; run 'just qemu-build'" >&2; exit 1; }
-    nros="{{NROS_ROOT}}/packages/cli/target/release/nros"
+    nros="{{NROS_CLI}}"
     # The nros store's patched QEMU (nros-sdk-index.toml [tool.qemu]); the
     # distro one is the fallback, and which one ran is printed.
     qemu_dir="$("$nros" sdk-path qemu --require --index "{{NROS_ROOT}}/nros-sdk-index.toml" 2>/dev/null || true)"
@@ -154,7 +153,7 @@ qemu-run secs="40":
     set +u; source /opt/ros/humble/setup.bash; set -u
     mon="{{QEMU_LOG_DIR}}/qemu-$stamp.mon"
     # Which transport the image was built with decides how QEMU is wired.
-    if grep -q '^CONFIG_NROS_TRANSPORT_SERIAL=y' {{QEMU_BUILD_DIR}}/zephyr/.config; then
+    if grep -q '^CONFIG_NROS_ZENOH_LINK_SERIAL=y' {{QEMU_BUILD_DIR}}/zephyr/.config; then
         link=serial
     else
         link=ethernet
@@ -183,7 +182,7 @@ qemu-run secs="40":
         [ -n "$pty" ] || { echo "qemu-run: QEMU gave UART1 no PTY" >&2; cat "$qout"; exit 1; }
         echo "qemu-run: UART1 (zenoh) on $pty"
         if true; then
-            # The host half, exactly as rtss-work-2026-demo:experiments/serial-interop runs it
+            # The host half, exactly as 2026-rtss-work-demo:experiments/serial-interop runs it
             # against the board's UART (router-serial.json5 is required).
             ZENOH_ROUTER_CONFIG_URI=$PWD/config/router-serial.json5 \
             ZENOH_CONFIG_OVERRIDE="listen/endpoints=[\"serial/$pty#baudrate=115200\",\"tcp/[::]:{{QEMU_ROUTER_PORT}}\"]" \
@@ -330,7 +329,7 @@ renode-run elf="build-board/zephyr/zephyr.elf" secs="40": renode-setup
     pids+=($!)
     for i in $(seq 1 60); do [ -e "$pty" ] && break; sleep 0.5; done
     [ -e "$pty" ] || { echo "renode-run: Renode never created $pty" >&2; tail "$out/renode-$stamp.renode.log"; exit 1; }
-    # The host half of the serial link, exactly as rtss-work-2026-demo:experiments/serial-interop
+    # The host half of the serial link, exactly as 2026-rtss-work-demo:experiments/serial-interop
     # runs it against the real DCD-LZ UART (router-serial.json5 is required;
     # its header says why). TCP on 7448 so a qemu-run router can coexist.
     set +u; source /opt/ros/humble/setup.bash; set -u

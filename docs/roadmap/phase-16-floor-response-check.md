@@ -158,7 +158,7 @@ decelerates now ends on are the response check's: 6725.00 instead of
 
 ## Board
 
-Planning simulator, rtss-work-2026-demo `tools/eval/run-board.sh`.
+Planning simulator, 2026-rtss-work-demo `tools/eval/run-board.sh`.
 `floor_check.py` and analysis.py's floor rows judge route 4 as the first
 floor verdict (record and trace). The runs below were on nano-ros
 8ff6a38df4, the rlm v0.3.1 bump's PR head (NEWSLabNTU/nano-ros#2987); the

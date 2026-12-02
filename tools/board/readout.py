@@ -15,12 +15,12 @@ buffer and the counters are one instant, then resumed.
 
   board  pyocd's Python API on the MCU-Link (target s32k344), attach mode: no
          reset. Exercised on the board by phase8-W8 (13 acts, the core
-         halted 0.18-0.23 s per read). It uses the calls rtss-work-2026-demo:experiments/serial-interop/w2/tools/swd_poll.py
+         halted 0.18-0.23 s per read). It uses the calls 2026-rtss-work-demo:experiments/serial-interop/w2/tools/swd_poll.py
          ran against this board (session_with_chosen_probe, read32,
          read_memory_block8) plus halt/resume.
   qemu   the QEMU human monitor on a unix socket (`-monitor
          unix:<sock>,server,nowait`): `stop`, `pmemsave`, `xp /1wx`, `cont`.
-         Exercised against the QEMU island (rtss-work-2026-demo:tools/eval/run-board.sh
+         Exercised against the QEMU island (2026-rtss-work-demo:tools/eval/run-board.sh
          --target qemu).
 
 The raw buffer is written beside the output as <out>.raw, and <out> is that
@@ -58,7 +58,7 @@ after resetting the buffer, writing the provenance again and clearing the
 trigger (src/safety_island_tracing/include/island_trace.h, "RE-ARMING").
 The re-armed window opens at the first take of the guarded input after it,
 so re-arm with the HPC down, after the previous act's readout and teardown
-(rtss-work-2026-demo:tools/eval/run-board.sh --keep-boot does it at its start). Every full
+(2026-rtss-work-demo:tools/eval/run-board.sh --keep-boot does it at its start). Every full
 read also reports the window's re-arm count (`rearms`, 0 = the first window
 since boot) and the uptime of the last re-arm.
 
@@ -88,6 +88,20 @@ import time
 T0 = time.monotonic()  # the helper's own start, for the re-arm's phase stamps
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
+
+
+def nros_sdk_root():
+    """The nano-ros SDK root of the island's nros CLI (scripts/nros-cli.sh:
+    `nros locate nano-ros`); $NROS_SDK_ROOT when a recipe already resolved it.
+    The island vendors no nano-ros tree."""
+    root = os.environ.get("NROS_SDK_ROOT")
+    if not root:
+        r = subprocess.run([os.path.join(ROOT, "scripts/nros-cli.sh"), "root"],
+                           capture_output=True, text=True)
+        root = r.stdout.strip()
+        if r.returncode != 0 or not root:
+            sys.exit(f"{os.path.basename(sys.argv[0])}: no nano-ros SDK root: {r.stderr.strip()}")
+    return root
 sys.path.insert(0, os.path.join(ROOT, "src/safety_island_tracing"))
 import island_trace  # noqa: E402
 import violations  # noqa: E402
@@ -111,7 +125,7 @@ SERIAL_FIELDS = ["rx_bytes", "rx_frames", "rx_bad_frames", "rx_partial", "overru
 SERIAL_ERRORS = ["rx_bad_frames", "overruns", "ring_overflows", "framing_errors", "noise_errors",
                  "parity_errors"]
 BOOTREC = "NROS_BOOT_REPORT"
-BOOTREC_TOOL = os.path.join(ROOT, "third-party/nano-ros/scripts/read-boot-report.py")
+BOOTREC_TOOL = "scripts/read-boot-report.py"  # in the nano-ros SDK root
 # src/zephyr_entry/src/assert_record.c, `struct island_assert_record`, all 32-bit
 ASSERT = "island_assert_record"
 ASSERT_FIELDS = ["magic", "count", "file", "line", "uptime_ms", "in_isr", "nested_file", "nested_line"]
@@ -147,7 +161,7 @@ def serial_text(end, pre=None):
 def bootrec_text(elf, dump):
     """bootrec.txt: the pinned decoder's report of the dump (it prints the
     heap at FirstSpin and the running peak, and the arena use)."""
-    r = subprocess.run([sys.executable, BOOTREC_TOOL, elf, dump], capture_output=True, text=True)
+    r = subprocess.run([sys.executable, os.path.join(nros_sdk_root(), BOOTREC_TOOL), elf, dump], capture_output=True, text=True)
     out = r.stdout + "".join(l + "\n" for l in r.stderr.splitlines() if "self-test" not in l)
     return out if out.strip() else f"read-boot-report.py exit {r.returncode}, no output\n"
 

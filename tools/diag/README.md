@@ -104,7 +104,7 @@ have its record torn by another level.
 
 **The readout.** `spin_diag.py decode` prints first the sum over the
 levels (the `spins=` and `lateness histogram` lines,
-`rtss-work-2026-demo:tools/eval/actseg.py` reads them, so its counts are
+`2026-rtss-work-demo:tools/eval/actseg.py` reads them, so its counts are
 all levels together), then one block per level:
 
 ```

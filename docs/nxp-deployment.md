@@ -1296,12 +1296,12 @@ Two things this did NOT do, which is the honest half:
 - ~~`CONFIG_NROS_ZEPHYR_HEAP_SIZE=94208` was chosen without a measurement.~~
   Measured since: the board runs at 102,400 configured, and the boot record
   read over SWD gives a FirstSpin peak of 77,160 of 102,912 B, 25,752 spare
-  (rtss-work-2026-demo:docs/takeover-trace.md sections 9 and 11). The value is still hand-set
+  (2026-rtss-work-demo:docs/takeover-trace.md sections 9 and 11). The value is still hand-set
   (a stated value wins over any derivation, silently; nano-ros issue 1424).
 
 **Executed on silicon since phase8-W8.** This section was written while the
 board was blocked on the MCU-Link probe; 13 + 9 board acts have run since
-(phase8-W8 to W31, rtss-work-2026-demo:docs/takeover-trace.md sections 9 and 11).
+(phase8-W8 to W31, 2026-rtss-work-demo:docs/takeover-trace.md sections 9 and 11).
 
 **Scheduling is available and unused.** The task derivation is complete and
 gated only on components declaring callback groups. Declaring them would put the

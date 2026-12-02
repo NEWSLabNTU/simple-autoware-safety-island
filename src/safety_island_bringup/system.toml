@@ -15,7 +15,7 @@
 [system]
 name = "safety_island"
 rmw = "cyclonedds"
-# The demo domain. The Zephyr image bakes CONFIG_NROS_CYCLONE_DOMAIN_ID=10 in
+# The demo domain. The Zephyr image bakes CONFIG_NROS_CYCLONEDDS_DOMAIN_ID=10 in
 # src/native_sim_entry/prj-cyclonedds.conf (the rationale is there: the island
 # talks to Autoware directly, no bridge, on a domain the shared host does not
 # use), and the justfile defaults ROS_DOMAIN_ID to the same 10 for the host
@@ -40,6 +40,27 @@ default_launch = "safety_island.launch.xml"
 # `nros_cpp_declare_param`, and failed to link (at the pin 43fc1c2f too).
 # P4 adds the E2E integrity layer (nano-ros RFC-0028): "safety".
 features = ["params"]
+# nano-ros nros12 gives every image the stock node interfaces unless it says
+# otherwise: the six parameter services, /rosout and use_sim_time. The
+# island's images carried none of them, so state that. The reason is RAM:
+# the six services per node cost about 63 KB of heap on the S32K344
+# (nano-ros issue 2387), and the board image is at 81% SRAM without them.
+# The pthread pools are not the reason: nano-ros derives them from the
+# resolved subscriber and queryable counts.
+node_interfaces = "none"
+
+# The entity census (nano-ros issue 1419): nros12 refuses a cross image
+# whose contract-derived pools no census of the code confirms, and it takes
+# that census only from a HOST image of the same launch and arguments. This
+# bringup has none: declaring one (`[image.native] board = "linux"`) makes the
+# one shared model serve two targets, so it is resolved for posix and the
+# Zephyr platform file (launch/safety_island.system.zephyr.yaml, the
+# supervision tick and switch) is no longer read, and the contract's
+# supervised paths fail `supervised-fit`. Until nano-ros resolves that, the
+# missing census is a warning, as it was for this island before nros12; the
+# pools stay sized from the contract.
+[census]
+on_missing = "warn"
 
 # ── Components — uncommented as ports land ─────────────────────────────────
 [[component]]
@@ -123,17 +144,17 @@ entry = "zephyr_entry"
 # (nano-ros phase-484 W8) and takes them as knob tables. The values are
 # unchanged.
 
-[image.zephyr.knobs.zephyr]
+[image.zephyr.knobs.memory]
 # 2026-10-25 memory trim: the boot record of p2618-pb (nano-ros 4f545011ff)
 # read peak 67,624 B and named 91,688 as the floor-keeping minimum
 # (peak + 24,576 floor - 512 slab); rounded up to 1 KiB.
 # 2026-11-06: the scenario-world-bridge CARLA acts (demo dc48871) read peak
 # 68,456 B (act b), which left 24,216 B spare at 92,160 and refused the
 # floor; 94,208 (+2 KiB) leaves 26,264 B, about 1.7 KB above it.
-heap_size = 94208
+heap_bytes = 94208
 
 [image.zephyr.knobs.zenoh]
-graph_cache_size = 4096
+graph_cache_bytes = 4096
 # Off, as snippets/island-ethernet stated it until the same pin refused the
 # Kconfig line there (its reason is beside the old line). The serial image
 # derives off already, so the gate image's value does not change.
@@ -144,12 +165,12 @@ max_violations = 8
 
 # Parameter descriptions: none. No island node sets one, and the store pays
 # the capacity per slot whether a description is set or not (nano-ros Kconfig
-# NROS_MAX_PARAM_DESCRIPTION_LEN, default 256): 22 slots x 256 B = 5,632 B,
+# NROS_PARAMS_MAX_DESCRIPTION_BYTES, default 256): 22 slots x 256 B = 5,632 B,
 # all of it in DTCM, because the parameter store is part of the executor
 # storage the entry relocates there (src/zephyr_entry/CMakeLists.txt).
 # `ros2 param describe` answers with an empty description.
 [image.zephyr.knobs.params]
-max_param_description_len = 0
+max_description_bytes = 0
 
 # The Zephyr family; the concrete board is west's `-b mps2/an385`
 # (`just qemu-build`), resolved through nano-ros's board catalog.
@@ -167,11 +188,11 @@ entry = "qemu_entry"
 # phase10-B3 refused them there. Values unchanged; the reasons stay beside
 # the old lines. `just trace-qemu-build` still raises the heap to 1 MiB for
 # one build (-DNROS_OVERRIDE_ZEPHYR_HEAP_SIZE, just/emulation.just).
-[image.qemu.knobs.zephyr]
-heap_size = 106496
+[image.qemu.knobs.memory]
+heap_bytes = 106496
 
 [image.qemu.knobs.zenoh]
-graph_cache_size = 4096
+graph_cache_bytes = 4096
 graph_discovery = false
 
 [image.qemu.knobs.executor]
@@ -193,3 +214,14 @@ entry = "native_sim_entry"
 # nano-ros pin of phase10-B3 refused it there (RFC-0103 D2a). Value unchanged.
 [image.native_sim.knobs.executor]
 max_violations = 8
+
+# phase8-W18: the wall clock, from scripts/sntp-server.py beside zephyr.exe
+# (the reason is in src/native_sim_entry/prj.conf). Kconfig lines there
+# (CONFIG_NROS_SNTP_EPOCH, _SERVER, _TIMEOUT_MS) until nano-ros nros12 made
+# the clock source and the SNTP server image knobs. Values unchanged.
+[image.native_sim.knobs.clock]
+source = "sntp"
+
+[image.native_sim.knobs.sntp]
+server = "127.0.0.1:12323"
+timeout_ms = 3000

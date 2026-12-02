@@ -38,19 +38,22 @@
 # fails the build if it was not.
 #
 # <dir> is $BOARD_DIAG_BUILD_DIR, default build-board-diag; the ELF is
-# <dir>/zephyr/zephyr.elf, which rtss-work-2026-demo:tools/eval/run-diag.sh flashes by
+# <dir>/zephyr/zephyr.elf, which 2026-rtss-work-demo:tools/eval/run-diag.sh flashes by
 # default. Do not run a normal `just board-build` in the same checkout while
 # this runs: it would compile the patched sources.
 set -u
 cd "$(dirname "$0")/../.."
 repo="$PWD"
 E="$repo/tools/diag"
-# This checkout's submodule. Not $NROS_REPO_DIR: inherited, it names whatever
-# checkout the calling shell sourced (a direnv of another worktree), and
+# The island's nano-ros SDK root (scripts/nros-cli.sh). Not $NROS_REPO_DIR:
+# inherited, it names whatever checkout the calling shell sourced, and
 # patching THAT tree is the one thing this must not do. `just
-# board-build-diag` passes the root the justfile resolved (its
-# NANO_ROS_ALLOW_EXTERNAL_ROOT override included) as ISLAND_NROS_ROOT.
-NR="${ISLAND_NROS_ROOT:-$repo/third-party/nano-ros}"
+# board-build-diag` passes the root the justfile resolved as ISLAND_NROS_ROOT.
+# The patches edit that tree in place and revert after, so it must be a
+# checkout you own (a commit or path pin's clone), never a shared release
+# install; `just doctor` flags the tree while it carries them.
+NR="${ISLAND_NROS_ROOT:-$(scripts/nros-cli.sh root)}" || exit 1
+[ -d "$NR/.git" ] || { echo "build-diag: $NR is not a git checkout; the diag patches need one (build the pinned commit, scripts/nros-cli.sh)" >&2; exit 2; }
 NR="$(readlink -f "$NR")"  # compile_commands.json spells real paths
 ZP="$NR/packages/rmw/zenoh/zpico-sys/zenoh-pico"
 DIR="${BOARD_DIAG_BUILD_DIR:-build-board-diag}"

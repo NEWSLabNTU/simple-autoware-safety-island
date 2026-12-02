@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # Source me: a Zephyr build environment, resolved from the nros store.
 #
-#   source scripts/board-env.sh <nano-ros-root> [<zephyr-line>]
+#   source scripts/board-env.sh <nano-ros-sdk-root> [<zephyr-line>]
+#
+# <nano-ros-sdk-root> is the SDK root the island's nros CLI names
+# (scripts/nros-cli.sh: `nros locate nano-ros`), and the CLI is that one
+# ($NROS_CLI, else `nros` on PATH).
 #
 # <zephyr-line> is 4.4 (default: the MR-CANHUBK344 board) or 3.7 (the LTS line
 # the native_sim island runs on). Exports ZEPHYR_BASE (through the workspace's
@@ -26,17 +30,19 @@
 _island_zephyr_env() {
     local root="${1:?usage: source scripts/board-env.sh <nano-ros-root> [<zephyr-line>]}"
     local line="${2:-4.4}"
-    local nros="$root/packages/cli/target/release/nros"
     local index="$root/nros-sdk-index.toml"
     local lib="$root/scripts/lib/zephyr-workspace.sh"
-    local here ws tool sdk_ver prefix sdk
+    local here nros ws tool sdk_ver prefix sdk
     here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-    # The pinned checkout's own CLI: a released or sibling `nros` emits codegen
-    # for a different runtime (RFC-0090), and ~/.nros/bin is not that binary.
-    if [ ! -x "$nros" ]; then
-        echo "board-env: no nros CLI at $nros" >&2
-        echo "board-env:   build it: (cd $root && just setup-cli)" >&2
+    # The island's one CLI (scripts/nros-cli.sh), the one whose SDK root is
+    # $root: a CLI from another tree emits codegen for a different runtime
+    # (nano-ros RFC-0090). `just doctor` holds it to nros-toolchain.toml.
+    if ! nros="$("$here/nros-cli.sh" cli)"; then
+        return 1
+    fi
+    if [ ! -d "$root/cmake" ]; then
+        echo "board-env: '$root' is not a nano-ros SDK root (scripts/nros-cli.sh root)" >&2
         return 1
     fi
 
@@ -88,12 +94,18 @@ _island_zephyr_env() {
     source "$ws/zephyr/zephyr-env.sh"
     export ZEPHYR_SDK_INSTALL_DIR="$sdk"
     export ZEPHYR_TOOLCHAIN_VARIANT=zephyr
-    # The pinned checkout's CLI, first on PATH. nano-ros's Zephyr cmake calls
-    # `nros` by name -- board facts, codegen, and `nros sdk-path` to find the
-    # store's Cyclone idlc -- and a configure outside direnv found none of them
-    # ("no nros CLI", then "host Cyclone idlc not found"). Never ~/.nros/bin:
-    # a stale copy there shadows the in-tree CLI (packages/cli/CLAUDE.md).
-    export PATH="$root/packages/cli/target/release:$PATH"
+    # The island's CLI, first on PATH. nano-ros's Zephyr cmake calls `nros`
+    # by name -- board facts, codegen, and `nros sdk-path` to find the store's
+    # Cyclone idlc -- and a configure outside direnv found none of them ("no
+    # nros CLI", then "host Cyclone idlc not found"). Its own directory, not
+    # whichever `nros` PATH held first.
+    export PATH="$(dirname "$nros"):$PATH"
+    export NROS_CLI="$nros"
+    # A value inherited from a shell that sourced some nano-ros checkout's
+    # activate.sh would name another tree to cmake (nano_ros_ROOT wins over
+    # every hint) and to the CLI (NROS_REPO_DIR).
+    export nano_ros_ROOT="$root"
+    unset NROS_REPO_DIR NANO_ROS_ROOT
     if [ -d "$ws/.venv312/bin" ]; then
         export PATH="$ws/.venv312/bin:$PATH"
     fi

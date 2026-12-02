@@ -21,7 +21,7 @@ fqn address and length). The record is never drained. This reads it by
 symbol, with the island's two arming words beside it
 (`island_monitors_armed_uptime_ms`, `island_monitors_armed_via`,
 mrm_handler_core.cpp), and decodes it with the PINNED nano-ros decoder
-(third-party/nano-ros/scripts/read-violation-record.py: layout, rule table,
+(scripts/read-violation-record.py in the nano-ros SDK root: layout, rule table,
 the fqn text out of the ELF's rodata). An endpoint the ELF cannot name is
 named from markers.json's endpoint hashes (the contract's endpoint refs).
 It replaces phase8-W31's vscan.py, which scanned RAM for (ptr, len) pairs
@@ -77,12 +77,26 @@ import importlib.util
 import json
 import os
 import struct
+import subprocess
 import sys
 from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
-NROS_SCRIPTS = os.path.join(ROOT, "third-party/nano-ros/scripts")
+
+
+def nros_sdk_root():
+    """The nano-ros SDK root of the island's nros CLI (scripts/nros-cli.sh:
+    `nros locate nano-ros`); $NROS_SDK_ROOT when a recipe already resolved it.
+    The island vendors no nano-ros tree."""
+    root = os.environ.get("NROS_SDK_ROOT")
+    if not root:
+        r = subprocess.run([os.path.join(ROOT, "scripts/nros-cli.sh"), "root"],
+                           capture_output=True, text=True)
+        root = r.stdout.strip()
+        if r.returncode != 0 or not root:
+            sys.exit(f"{os.path.basename(sys.argv[0])}: no nano-ros SDK root: {r.stderr.strip()}")
+    return root
 TABLE = os.path.join(ROOT, "src/safety_island_tracing/markers.json")
 RECORD = "NROS_VIOLATION_RECORD"
 ARM_WORDS = ["island_monitors_armed_uptime_ms", "island_monitors_armed_via",
@@ -97,7 +111,7 @@ FLOOR_WORDS = {"drop": "island_debug_floor_drop", "stall": "island_debug_floor_s
 # stall-after writes 2 into the stall word: the operator stalls only once it
 # has taken over from the supervisor's direct path
 # stall-now writes 3: the operator's tick stops at once, whatever its state
-# (rtss-work-2026-demo phase 10 A1: the emergency rung's output is silent at
+# (2026-rtss-work-demo phase 10 A1: the emergency rung's output is silent at
 # the detection, so the image's hazard-route-runtime judges a miss)
 FLOOR_VALUE = {"stall-after": ("stall", 2), "stall-now": ("stall", 3)}
 SUPERVISOR = "island_supervisor_record"
@@ -121,7 +135,7 @@ SUP_PRIO = ["prio_taken", "prio_plan_transport_lo", "prio_plan_transport_hi", "p
             "prio_plan_app_hi", "prio_plan_sched_task", "prio_plan_reaction", "prio_spin", "prio_reaction",
             "prio_threads"]
 SUP_PRIO_THREADS = 12
-# The late notice (rtss-work-2026-demo:carla-island-demo.md), after the threads: route 1 judged at
+# The late notice (2026-rtss-work-demo:carla-island-demo.md), after the threads: route 1 judged at
 # its expiry from the executor's route cells (nano-ros RouteWatch).
 SUP_LATE = ["watch_ok", "answered_at_expiry", "answered_first_due_ms", "answered_first_us",
             "later_take_at_expiry"]
@@ -177,7 +191,7 @@ RULE_NOTE = {
 
 def nros_decoder():
     """The pinned nano-ros decoder module (read-violation-record.py)."""
-    path = os.path.join(NROS_SCRIPTS, "read-violation-record.py")
+    path = os.path.join(nros_sdk_root(), "scripts", "read-violation-record.py")
     if not os.path.exists(path):
         sys.exit(f"violations: no {path} -- the nano-ros pin predates phase-474 I1")
     spec = importlib.util.spec_from_file_location("read_violation_record", path)

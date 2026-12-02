@@ -5,7 +5,7 @@ right.
 
 **Read this first:** the image fits 320 KiB because a dozen pools were cut to
 measured need. The image has run on silicon since phase8-W8 (13 + 9 board acts
-through phase8-W31, rtss-work-2026-demo:docs/takeover-trace.md sections 9 and 11), but every cut is
+through phase8-W31, 2026-rtss-work-demo:docs/takeover-trace.md sections 9 and 11), but every cut is
 still sized to the acts that ran, not to a worst case. When the board misbehaves, the cause is far more likely to be one of
 these values than a logic bug in a node that already ran green on native and
 native_sim.
@@ -135,7 +135,7 @@ from `CONFIG_HEAP_MEM_POOL_SIZE`. **That was true before nano-ros phase-391 W3
 and is false now.** `z_malloc` and Rust's `__rust_alloc` both go through
 `nros_platform_alloc` into one rlsf arena sized by
 `CONFIG_NROS_ZEPHYR_HEAP_SIZE`
-(`third-party/nano-ros/zephyr/Kconfig:1372-1373` states it outright).
+(nano-ros `zephyr/Kconfig:1372-1373` states it outright).
 
 Two other heaps exist and neither is the one to reach for:
 
@@ -190,7 +190,7 @@ floored to 512) feeds `k_malloc`, which the application no longer uses, and
 On exhaustion nano-ros prints `nros: HEAP EXHAUSTED: request N bytes, arena M
 bytes, caller P` with a return address to feed to `addr2line`. This board's
 console is not wired, so read the boot report instead: `platform heap PEAK` in
-`third-party/nano-ros/scripts/read-boot-report.py`.
+nano-ros `scripts/read-boot-report.py`.
 
 ### Node creation fails at boot
 
@@ -336,7 +336,7 @@ grep '^CONFIG_<NAME>' build-board/zephyr/.config
 ## 6. Current footprint
 
 The phase8-W31 image (main `71743c3`) uses RAM 290,728 of 327,680 B
-(88.72 %; rtss-work-2026-demo:docs/takeover-trace.md section 11). The breakdown below is an
+(88.72 %; 2026-rtss-work-demo:docs/takeover-trace.md section 11). The breakdown below is an
 earlier image's.
 
 ```
@@ -352,7 +352,7 @@ tune back down afterwards with a measurement, not before.
 ## 7. What is known-unvalidated
 
 - Executed on silicon since phase8-W8 (13 + 9 board acts through phase8-W31,
-  rtss-work-2026-demo:docs/takeover-trace.md sections 9 and 11); validated only as far as those
+  2026-rtss-work-demo:docs/takeover-trace.md sections 9 and 11); validated only as far as those
   acts reach.
 - The RNG is `TEST_RANDOM_GENERATOR` — timer-seeded, not cryptographic. Bench
   networks only; see [phase-4](roadmap/phase-4-link-security.md).
