@@ -42,7 +42,7 @@ qemu-build: sync
     # are not passed. (ZPICO_* cargo knobs reach build.rs from the env as is.)
     EXTRA=()
     for k in CONFIG_MAIN_STACK_SIZE \
-             CONFIG_NROS_ZEPHYR_TASK_STACK_SIZE CONFIG_NROS_ZEPHYR_TASK_SLOTS \
+             CONFIG_NROS_ZEPHYR_TASK_STACK_BYTES CONFIG_NROS_ZEPHYR_TASK_SLOTS \
              CONFIG_MAX_PTHREAD_MUTEX_COUNT CONFIG_MAX_PTHREAD_COND_COUNT; do
         [ -n "${!k:-}" ] && EXTRA+=("-D${k}=${!k}")
     done
@@ -153,7 +153,7 @@ qemu-run secs="40":
     set +u; source /opt/ros/humble/setup.bash; set -u
     mon="{{QEMU_LOG_DIR}}/qemu-$stamp.mon"
     # Which transport the image was built with decides how QEMU is wired.
-    if grep -q '^CONFIG_NROS_TRANSPORT_SERIAL=y' {{QEMU_BUILD_DIR}}/zephyr/.config; then
+    if grep -q '^CONFIG_NROS_ZENOH_LINK_SERIAL=y' {{QEMU_BUILD_DIR}}/zephyr/.config; then
         link=serial
     else
         link=ethernet

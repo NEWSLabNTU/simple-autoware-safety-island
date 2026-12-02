@@ -15,7 +15,7 @@
 [system]
 name = "safety_island"
 rmw = "cyclonedds"
-# The demo domain. The Zephyr image bakes CONFIG_NROS_CYCLONE_DOMAIN_ID=10 in
+# The demo domain. The Zephyr image bakes CONFIG_NROS_CYCLONEDDS_DOMAIN_ID=10 in
 # src/native_sim_entry/prj-cyclonedds.conf (the rationale is there: the island
 # talks to Autoware directly, no bridge, on a domain the shared host does not
 # use), and the justfile defaults ROS_DOMAIN_ID to the same 10 for the host
@@ -193,3 +193,14 @@ entry = "native_sim_entry"
 # nano-ros pin of phase10-B3 refused it there (RFC-0103 D2a). Value unchanged.
 [image.native_sim.knobs.executor]
 max_violations = 8
+
+# phase8-W18: the wall clock, from scripts/sntp-server.py beside zephyr.exe
+# (the reason is in src/native_sim_entry/prj.conf). Kconfig lines there
+# (CONFIG_NROS_SNTP_EPOCH, _SERVER, _TIMEOUT_MS) until nano-ros nros12 made
+# the clock source and the SNTP server image knobs. Values unchanged.
+[image.native_sim.knobs.clock]
+source = "sntp"
+
+[image.native_sim.knobs.sntp]
+server = "127.0.0.1:12323"
+timeout_ms = 3000

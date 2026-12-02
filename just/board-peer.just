@@ -44,7 +44,7 @@ PEER_TTY := "/dev/ttyUSB0"
 # whose entities are easy to mistake for the board's. The board side is
 # serial; the TCP port only serves `board-peer-nodes`.
 PEER_TCP := "7449"
-# The image's rate: CONFIG_NROS_ZENOH_LOCATOR in
+# The image's rate: CONFIG_NROS_LOCATOR in
 # src/zephyr_entry/snippets/island-serial/serial.conf. An image built before
 # phase8-W2 runs at 115200: `just board-peer /dev/ttyUSB0 7449 <log> 115200`.
 PEER_BAUD := "921600"

@@ -555,7 +555,7 @@ board-doctor:
     done
     cfg="{{BOARD_BUILD_DIR}}/zephyr/.config"
     if [ -f "$cfg" ]; then
-        link=ethernet; grep -q '^CONFIG_NROS_TRANSPORT_SERIAL=y' "$cfg" && link=serial
+        link=ethernet; grep -q '^CONFIG_NROS_ZENOH_LINK_SERIAL=y' "$cfg" && link=serial
         img_dom="$(conf_dom "$cfg")"
         printf '  %-9s %-44s %s\n' domain "image {{BOARD_BUILD_DIR}} ($link)" "${img_dom:-0 (Kconfig default)}"
         doms+=("${img_dom:-0}")
@@ -1000,7 +1000,7 @@ _island-image-check target:
 
 # The zephyr island's cyclone profile is COMPILE-TIME: env CYCLONEDDS_URI
 # never reaches zephyr.exe (native_sim getenv sees no host environment —
-# nano-ros issue 0367). It is baked via CONFIG_NROS_CYCLONE_CONFIG_XML in
+# nano-ros issue 0367). It is baked via CONFIG_NROS_CYCLONEDDS_CONFIG_XML in
 # src/native_sim_entry/prj-cyclonedds.conf; edit there + `just zephyr-build`.
 
 # The CI job locally (.github/check-contracts.sh): `play_launch check` on every
