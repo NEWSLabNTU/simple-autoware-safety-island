@@ -76,6 +76,14 @@ git -C <dir> checkout <rev>
 export NROS_CLI=<dir>/packages/cli/target/release/nros
 ```
 
+The native_sim image (`just zephyr-build`, Cyclone DDS) also needs the
+Cyclone source the toolchain names; with a commit pin it is the clone's
+submodule, which bootstrap.sh does not fetch:
+
+```sh
+$NROS_CLI setup --source cyclonedds-src
+```
+
 `just doctor` (scripts/check-nros.sh) holds the CLI to the pin: the release's
 version string, or the commit, the CLI's source stamp and a clean clone. Its
 last nros line names the toolchain the island builds with.
