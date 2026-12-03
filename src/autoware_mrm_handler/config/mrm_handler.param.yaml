@@ -30,6 +30,12 @@
     # operator statuses; one sample for the operation mode state (latched,
     # published on change).
     init_timeout: 3.0
+    # Not upstream (the L4 planner-stuck scenario; L4 N2 HPC_COMMAND_INVALID):
+    # while AUTONOMOUS, no new trajectory tick (/si/in/trajectory_tick, its
+    # sequence advanced) for this long means the HPC's commands are invalid:
+    # the emergency stop at once, latched. Autoware plans at ~10 Hz; the
+    # bound is set from the gaps measured on the loaded booth Orin. 0: off.
+    trajectory_tick_timeout: 1.0
 
     # setting whether to turn hazard lamp on for each situation
     turning_hazard_on:

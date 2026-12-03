@@ -24,6 +24,7 @@
 #include <tier4_system_msgs/msg/mrm_behavior_status.hpp>
 #include <tier4_system_msgs/msg/operation_mode_availability.hpp>
 #include <tier4_system_msgs/srv/operate_mrm.hpp>
+#include <safety_island_msgs/msg/hpc_heartbeat.hpp>
 
 // nano-ros port: <rclcpp/rclcpp.hpp> -> rclcpp::Node (porting-notes 01). A
 // component IS-A node since nano-ros 1f3b88aec; the timer pool is the base's
@@ -60,6 +61,11 @@ struct Param
   double takeover_request_timeout;
   // phase8-W27 (not upstream): the INIT budget, seconds from construction.
   double init_timeout;
+  // Not upstream (L4 N2, HPC_COMMAND_INVALID): the planner's output must keep
+  // advancing. Seconds without a new trajectory tick (its sequence moved)
+  // while AUTONOMOUS before the island declares the HPC's commands invalid;
+  // 0 disables the check.
+  double trajectory_tick_timeout;
 };
 
 class MrmHandler : public ::rclcpp::NodeWithTimers<1>
@@ -207,6 +213,17 @@ private:
   bool has_stamp_current_operation_mode_become_unavailable_{false};
   bool is_operation_mode_availability_timeout{false};
   void checkOperationModeAvailabilityTimeout();
+
+  // The trajectory freshness check (L4 N2's HPC_COMMAND_INVALID for the
+  // planner): /si/in/trajectory_tick carries the HPC trajectory's sequence;
+  // only an ADVANCE counts, so a stuck or repeating sender is stale too.
+  // Armed by the first tick; latched for the drive cycle once it fires.
+  void onTrajectoryTick(const safety_island_msgs::msg::HpcHeartbeat & msg);
+  void checkTrajectoryTick();
+  uint32_t trajectory_seq_{0};
+  bool has_trajectory_tick_{false};
+  double stamp_trajectory_advance_{0.0};
+  bool is_trajectory_stale_{false};
 
   // Takeover request (phase8-W7 demo extension, not upstream; porting-notes).
   // Entered on the value fault while AUTONOMOUS, left on MANUAL (the driver

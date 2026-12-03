@@ -254,6 +254,8 @@ MrmHandler::MrmHandler(::rclcpp::NodeHandle handle)
   param_.takeover_request_timeout = declare_parameter<double>("takeover_request_timeout", 10.0);
   // phase8-W27 (not upstream): how long INIT may last before it is a failure.
   param_.init_timeout = declare_parameter<double>("init_timeout", 3.0);
+  // Not upstream: the trajectory freshness check (0: off).
+  param_.trajectory_tick_timeout = declare_parameter<double>("trajectory_tick_timeout", 0.0);
 
   // Subscribers — resolved contract names (porting-notes 07); the polling
   // subscribers became caching callbacks (porting-notes 14).
@@ -266,6 +268,12 @@ MrmHandler::MrmHandler(::rclcpp::NodeHandle handle)
   NROS_SUBSCRIBE(
     autoware_vehicle_msgs::msg::VelocityReport, onVelocityStatus, "/vehicle/status/velocity_status",
     ::rclcpp::QoS(1));
+  // Not upstream: the planner's output, condensed on the HPC to a tick whose
+  // sequence advances with each new trajectory (the full trajectory does not
+  // fit the serial link). Its absence or a frozen sequence is the planner
+  // stuck while the heartbeat lives on.
+  NROS_SUBSCRIBE(
+    safety_island_msgs::msg::HpcHeartbeat, onTrajectoryTick, "/si/in/trajectory_tick", ::rclcpp::QoS(1));
   NROS_SUBSCRIBE(
     autoware_vehicle_msgs::msg::ControlModeReport, onControlMode, "/vehicle/status/control_mode", ::rclcpp::QoS(1));
   NROS_SUBSCRIBE(
@@ -399,6 +407,33 @@ void MrmHandler::onVelocityStatus(const autoware_vehicle_msgs::msg::VelocityRepo
   island_supervisor_note_speed(
     static_cast<uint32_t>(abs_d(static_cast<double>(speed_mps_)) * 1000.0));
 #endif
+}
+
+void MrmHandler::onTrajectoryTick(const safety_island_msgs::msg::HpcHeartbeat & msg)
+{
+  if (!has_trajectory_tick_ || msg.sequence != trajectory_seq_) {
+    trajectory_seq_ = msg.sequence;
+    stamp_trajectory_advance_ = now_sec();
+    has_trajectory_tick_ = true;
+  }
+}
+
+void MrmHandler::checkTrajectoryTick()
+{
+  if (is_trajectory_stale_ || param_.trajectory_tick_timeout <= 0.0 || !has_trajectory_tick_) return;
+  using autoware_adapi_v1_msgs::msg::OperationModeState;
+  if (!isControlModeAutonomous() || getCurrentOperationMode() != OperationModeState::AUTONOMOUS) {
+    // Not driving: nothing to judge, and the next drive starts afresh.
+    stamp_trajectory_advance_ = now_sec();
+    return;
+  }
+  const double age = now_sec() - stamp_trajectory_advance_;
+  if (age > param_.trajectory_tick_timeout) {
+    is_trajectory_stale_ = true;
+    ISLAND_PRINTF(
+      "[mrm_handler] HPC command invalid: no new trajectory for %d ms (seq %u)\n",
+      static_cast<int>(age * 1000.0), static_cast<unsigned>(trajectory_seq_));
+  }
 }
 
 void MrmHandler::onControlMode(const autoware_vehicle_msgs::msg::ControlModeReport & msg)
@@ -807,7 +842,8 @@ bool MrmHandler::updatePhase()
 // state (emergency stop, no takeover request) on the first tick that runs.
 bool MrmHandler::isInputLost()
 {
-  return is_operation_mode_availability_timeout || is_init_failed_ || is_supervisor_latched_;
+  return is_operation_mode_availability_timeout || is_init_failed_ || is_supervisor_latched_ ||
+         is_trajectory_stale_;
 }
 
 void MrmHandler::checkOperationModeAvailabilityTimeout()
@@ -838,13 +874,15 @@ void MrmHandler::onTimer()
   }
 
   checkOperationModeAvailabilityTimeout();
+  checkTrajectoryTick();
 #if defined(__ZEPHYR__) && defined(CONFIG_ISLAND_SUPERVISOR)
   is_supervisor_latched_ = island_supervisor_latched() != 0u;
 #endif
   // call_mrm is this same body on a tick where the availability stream has
   // gone stale, or (phase8-W7) says the current mode is not available: the
   // two faults the contract's `call_mrm` answers.
-  const bool is_fault = is_operation_mode_availability_timeout || !isAvailableCurrentOperationMode();
+  const bool is_fault = is_operation_mode_availability_timeout || is_trajectory_stale_ ||
+                        !isAvailableCurrentOperationMode();
   if (is_fault) {
     ISLAND_TRACE(ISLAND_MK_PATH_MRM_HANDLER_CALL_MRM_ENTRY, mrm_state_.state);
 #if defined(__ZEPHYR__) && defined(CONFIG_ISLAND_DEBUG_OVERRUN)

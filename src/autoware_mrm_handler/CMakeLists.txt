@@ -8,7 +8,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 find_package(nano_ros REQUIRED)
 find_package(autoware_adapi_v1_msgs REQUIRED)
 find_package(autoware_vehicle_msgs REQUIRED)
-find_package(nav_msgs REQUIRED)
+find_package(safety_island_msgs REQUIRED)
 find_package(tier4_system_msgs REQUIRED)
 
 nano_ros_auto_add_library(mrm_handler_lib STATIC src/mrm_handler/mrm_handler_core.cpp)

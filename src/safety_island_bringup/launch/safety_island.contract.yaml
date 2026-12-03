@@ -1046,6 +1046,14 @@ nodes:
         min_rate: 10Hz
         link: vehicle_velocity_status
         qos: { depth: 1 }
+      # The planner's output, condensed on the HPC to one tick per new
+      # trajectory (2026-rtss-work-demo:demo/host_ws trajectory_tick; Autoware
+      # plans at about 10 Hz). The handler's own freshness check
+      # (trajectory_tick_timeout) judges it: only a sequence ADVANCE counts
+      # (L4 N2, HPC_COMMAND_INVALID), so the rate floor here is Autoware's.
+      trajectory_tick:
+        min_rate: 5Hz
+        qos: { depth: 1 }
       # Behind the same UART, downsampled by the gateway
       # (`links.gateway_control_mode`).
       control_mode:
@@ -1189,6 +1197,11 @@ topics:
     type: autoware_vehicle_msgs/msg/VelocityReport
     external: pub
     sub: [mrm_handler/velocity_status]
+    rate: 10Hz
+  /si/in/trajectory_tick:
+    type: safety_island_msgs/msg/HpcHeartbeat
+    external: pub
+    sub: [mrm_handler/trajectory_tick]
     rate: 10Hz
   /vehicle/status/control_mode:
     type: autoware_vehicle_msgs/msg/ControlModeReport
