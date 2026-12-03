@@ -20,11 +20,10 @@
 #include <autoware_adapi_v1_msgs/msg/operation_mode_state.hpp>
 #include <autoware_vehicle_msgs/msg/control_mode_report.hpp>
 #include <autoware_vehicle_msgs/msg/hazard_lights_command.hpp>
+#include <autoware_vehicle_msgs/msg/velocity_report.hpp>
 #include <tier4_system_msgs/msg/mrm_behavior_status.hpp>
 #include <tier4_system_msgs/msg/operation_mode_availability.hpp>
 #include <tier4_system_msgs/srv/operate_mrm.hpp>
-
-#include <nav_msgs/msg/odometry.hpp>
 
 // nano-ros port: <rclcpp/rclcpp.hpp> -> rclcpp::Node (porting-notes 01). A
 // component IS-A node since nano-ros 1f3b88aec; the timer pool is the base's
@@ -104,7 +103,7 @@ private:
   // flag ("take_data" == read the cache). pull_over has no on-island operator;
   // its subscription and client are dropped (use_pull_over stays false).
   void onOperationModeAvailability(const tier4_system_msgs::msg::OperationModeAvailability & msg);
-  void onOdometry(const nav_msgs::msg::Odometry & msg);
+  void onVelocityStatus(const autoware_vehicle_msgs::msg::VelocityReport & msg);
   void onControlMode(const autoware_vehicle_msgs::msg::ControlModeReport & msg);
   void onComfortableStopStatus(const tier4_system_msgs::msg::MrmBehaviorStatus & msg);
   void onEmergencyStopStatus(const tier4_system_msgs::msg::MrmBehaviorStatus & msg);
@@ -112,8 +111,10 @@ private:
 
   tier4_system_msgs::msg::OperationModeAvailability operation_mode_availability_{};
   bool has_operation_mode_availability_{false};
-  nav_msgs::msg::Odometry odom_{};
-  bool has_odom_{false};
+  // The chassis speed (/vehicle/status/velocity_status), not localization:
+  // the standstill must be judged without the HPC (L4 N2/N4 read the same).
+  float speed_mps_{0.0f};
+  bool has_speed_{false};
   autoware_vehicle_msgs::msg::ControlModeReport control_mode_{};
   bool has_control_mode_{false};
   tier4_system_msgs::msg::MrmBehaviorStatus mrm_comfortable_stop_status_{};

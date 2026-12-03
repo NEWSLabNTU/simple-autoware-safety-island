@@ -70,7 +70,7 @@ void island_supervisor_note_speed(uint32_t speed_mm_s);
 // island-floor-inject snippet's image): 0 from boot; a debugger writes them
 // (tools/board/violations.py floor-inject drop|hold). drop: the next
 // emergency operate request is not sent, once (route 3 stays armed). hold:
-// while non-zero, the speed this handler sees in kinematic_state reads that
+// while non-zero, the speed this handler sees in velocity_status reads that
 // many mm/s (isStopped() and route 3's sample alike).
 volatile uint32_t island_debug_floor_drop;
 volatile uint32_t island_debug_floor_hold_mm_s;
@@ -260,7 +260,12 @@ MrmHandler::MrmHandler(::rclcpp::NodeHandle handle)
   NROS_SUBSCRIBE(
     tier4_system_msgs::msg::OperationModeAvailability, onOperationModeAvailability,
     "/system/operation_mode/availability", ::rclcpp::QoS(1));
-  NROS_SUBSCRIBE(nav_msgs::msg::Odometry, onOdometry, "/localization/kinematic_state", ::rclcpp::QoS(1));
+  // Not upstream: the vehicle's own speed report, not /localization/kinematic_state.
+  // The standstill that ends an MRM must not depend on the HPC (the HPC-loss
+  // MRM runs with localization gone); L4's N2/N4 read this chassis signal too.
+  NROS_SUBSCRIBE(
+    autoware_vehicle_msgs::msg::VelocityReport, onVelocityStatus, "/vehicle/status/velocity_status",
+    ::rclcpp::QoS(1));
   NROS_SUBSCRIBE(
     autoware_vehicle_msgs::msg::ControlModeReport, onControlMode, "/vehicle/status/control_mode", ::rclcpp::QoS(1));
   NROS_SUBSCRIBE(
@@ -370,19 +375,19 @@ void MrmHandler::onOperationModeAvailability(
   is_emergency_holding_ = (emergency_duration > param_.timeout_emergency_recovery);
 }
 
-void MrmHandler::onOdometry(const nav_msgs::msg::Odometry & msg)
+void MrmHandler::onVelocityStatus(const autoware_vehicle_msgs::msg::VelocityReport & msg)
 {
   // phase9-W4 rerun (F4): this sample's take and source stamp into the trace
-  ISLAND_TRACE_TAKE_BIND(MRM_HANDLER_KINEMATIC_STATE);
-  odom_ = msg;
-  has_odom_ = true;
+  ISLAND_TRACE_TAKE_BIND(MRM_HANDLER_VELOCITY_STATUS);
+  speed_mps_ = msg.longitudinal_velocity;
+  has_speed_ = true;
 #if defined(__ZEPHYR__) && defined(CONFIG_ISLAND_DEBUG_FLOOR_INJECT)
   // phase15-S4: the vehicle does not decelerate, as far as the island sees.
   {
     static bool hold_seen = false;
     const uint32_t hold = island_debug_floor_hold_mm_s;
     if (hold != 0u) {
-      odom_.twist.twist.linear.x = static_cast<double>(hold) * 1e-3;
+      speed_mps_ = static_cast<float>(hold) * 1e-3f;
       if (!hold_seen) ISLAND_TRACE(ISLAND_MK_SUPERVISOR_INJECT, 0xFFFFFFFAu);
     }
     hold_seen = hold != 0u;
@@ -392,7 +397,7 @@ void MrmHandler::onOdometry(const nav_msgs::msg::Odometry & msg)
   // phase11-S6: route 2 judges the standstill on the reaction thread from
   // this, the latest speed (|v| in mm/s; 0 is isStopped()'s < 0.001 m/s).
   island_supervisor_note_speed(
-    static_cast<uint32_t>(abs_d(odom_.twist.twist.linear.x) * 1000.0));
+    static_cast<uint32_t>(abs_d(static_cast<double>(speed_mps_)) * 1000.0));
 #endif
 }
 
@@ -620,7 +625,7 @@ bool MrmHandler::requestMrmBehavior(uint16_t mrm_behavior, RequestType request_t
   // standstill. Due = this call + the comfortable settle at the entry speed
   // + its response (CONFIG_ISLAND_SUPERVISOR_COMFORTABLE_MS) + how late the
   // island sees a standstill (CONFIG_ISLAND_SUPERVISOR_STANDSTILL_OBSERVE_MS:
-  // a kinematic_state period + the link); cancelled with
+  // a velocity_status period + the link); cancelled with
   // the stop. The handler clears it itself when it sees the standstill
   // (updateMrmState), the reaction thread judges it at the due otherwise.
   if (mrm_behavior == MrmState::COMFORTABLE_STOP) {
@@ -659,7 +664,7 @@ void MrmHandler::drainMrmClientReplies()
 // phase8-W27: the required inputs are upstream's isDataReady() list -- the
 // availability, and each operator status in use, reporting anything but
 // NOT_AVAILABLE -- plus the operation mode state, without which every mode
-// reads UNKNOWN and so "not available". Odometry and the control mode are not
+// reads UNKNOWN and so "not available". The speed and the control mode are not
 // in it, as upstream: before they are heard the handler reads "not stopped"
 // and "not AUTONOMOUS", the cautious defaults (an MRM is not declared
 // finished, and none is started for a vehicle that is not in autonomous
@@ -1112,9 +1117,9 @@ uint16_t MrmHandler::getCurrentMrmBehavior()
 
 bool MrmHandler::isStopped()
 {
-  if (!has_odom_) return false;
+  if (!has_speed_) return false;
   constexpr auto th_stopped_velocity = 0.001;
-  return (abs_d(odom_.twist.twist.linear.x) < th_stopped_velocity);
+  return (abs_d(static_cast<double>(speed_mps_)) < th_stopped_velocity);
 }
 
 bool MrmHandler::isEmergency()
