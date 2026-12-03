@@ -1025,6 +1025,16 @@ bool MrmHandler::updateTakeoverRequest(const bool is_control_mode_autonomous)
     if (is_takeover_requested_) clearTakeoverRequest("the availability stream stopped");
     return false;
   }
+  // A takeover window is safe only while the ADS can still drive through it.
+  // Without the comfortable stop, planning itself is gone (the HPC's
+  // diagnostic graph makes comfortable_stop depend on /autoware/planning):
+  // the vehicle would follow a stale trajectory for the whole window. Take
+  // the MRM at once instead, also when this happens mid-window. An ODD exit
+  // clears only `autonomous` (availability_gate), so it still asks.
+  if (!operation_mode_availability_.comfortable_stop) {
+    if (is_takeover_requested_) clearTakeoverRequest("the comfortable stop is unavailable");
+    return false;
+  }
   if (!is_takeover_requested_) {
     is_takeover_requested_ = true;
     stamp_takeover_request_ = now_sec();
