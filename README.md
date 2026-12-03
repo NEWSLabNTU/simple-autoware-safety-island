@@ -1,4 +1,14 @@
-# Autoware Safety Island Example
+# 2026-rtss-safety-island
+
+The safety island of the RTSS@Work 2026 demo
+([NEWSLabNTU/2026-rtss-work-demo](https://github.com/NEWSLabNTU/2026-rtss-work-demo)).
+This repo was formerly `simple-autoware-safety-island`.
+
+Not to be confused with [Autoware Safety Island](https://github.com/autowarefoundation/autoware-safety-island)
+(Arm, Autoware Foundation; NEWSLabNTU/autoware-safety-island is our fork). That project runs Autoware's
+trajectory follower (MPC/PID) on a safety-class core over CycloneDDS, in the normal control
+path. This repo runs only the fallback: Autoware's MRM chain on nano-ros, which acts only when
+the main computer fails.
 
 Port real Autoware 1.5.0 C++ nodes onto [nano-ros](https://github.com/NEWSLabNTU/nano-ros)
 and run them as a **safety island**: a small MRM (Minimum Risk Maneuver) node chain that

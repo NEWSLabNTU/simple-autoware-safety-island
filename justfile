@@ -1,4 +1,4 @@
-# Autoware Safety Island Example — task runner.
+# 2026-rtss-safety-island — task runner.
 #
 # Environment: `direnv allow` (see .envrc) sources ROS 2 Humble, the Autoware
 # install, the nano-ros activate.sh and the play_launch overlay, and checks the

@@ -48,8 +48,8 @@ rtss-work-2026-demo:docs/demo-runbook.md section 1.
 ## 2. Clone and submodules
 
 ```sh
-git clone https://github.com/NEWSLabNTU/simple-autoware-safety-island.git
-cd simple-autoware-safety-island
+git clone https://github.com/NEWSLabNTU/2026-rtss-safety-island.git
+cd 2026-rtss-safety-island
 git submodule update --init third-party/nano-ros
 git -C third-party/nano-ros submodule update --init \
     packages/cli/third-party/play_launch packages/rmw/zenoh/zpico-sys/zenoh-pico
