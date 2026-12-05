@@ -1,6 +1,6 @@
 {
  "generator": "src/safety_island_tracing/gen_markers.py",
- "contract_sha256": "6b9284497787e7cee71816e35132b71e235e869eb41e825a41166f76381a4db3",
+ "contract_sha256": "df0e8470af5330c46483cee63012fc7a60939e1a996d18347da6a43155daf772",
  "table_sha256": "3eae40eca237cceda92cc4652e127638a2446919ba87504f2dec11c7a00a84d1",
  "entities": {
   "pub": 8,
@@ -514,19 +514,19 @@
    "7b69a67d": "/mrm_handler/control_mode",
    "ffd4deed": "/mrm_handler/emergency_stop_status",
    "86ea44e7": "/mrm_handler/hazard_lights_cmd",
-   "2736bac3": "/mrm_handler/kinematic_state",
    "a95479e4": "/mrm_handler/mrm_state",
    "78a5618d": "/mrm_handler/operation_mode_availability",
    "4af1b28f": "/mrm_handler/operation_mode_state",
    "13b679c5": "/mrm_handler/takeover_request_state",
+   "0fbe0e46": "/mrm_handler/velocity_status",
    "5c68ed22": "timer",
    "0914d819": "spin"
   },
   "take_inputs": [
    {
     "index": 0,
-    "endpoint": "/mrm_handler/kinematic_state",
-    "keep": 4,
+    "endpoint": "/mrm_handler/velocity_status",
+    "keep": 12,
     "stamp_offset": 4
    },
    {

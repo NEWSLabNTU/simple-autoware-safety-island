@@ -20,11 +20,11 @@
 #include <autoware_adapi_v1_msgs/msg/operation_mode_state.hpp>
 #include <autoware_vehicle_msgs/msg/control_mode_report.hpp>
 #include <autoware_vehicle_msgs/msg/hazard_lights_command.hpp>
+#include <autoware_vehicle_msgs/msg/velocity_report.hpp>
 #include <tier4_system_msgs/msg/mrm_behavior_status.hpp>
 #include <tier4_system_msgs/msg/operation_mode_availability.hpp>
 #include <tier4_system_msgs/srv/operate_mrm.hpp>
-
-#include <nav_msgs/msg/odometry.hpp>
+#include <safety_island_msgs/msg/hpc_heartbeat.hpp>
 
 // nano-ros port: <rclcpp/rclcpp.hpp> -> rclcpp::Node (porting-notes 01). A
 // component IS-A node since nano-ros 1f3b88aec; the timer pool is the base's
@@ -61,6 +61,14 @@ struct Param
   double takeover_request_timeout;
   // phase8-W27 (not upstream): the INIT budget, seconds from construction.
   double init_timeout;
+  // Not upstream (L4 N2, HPC_COMMAND_INVALID): the planner's output must keep
+  // advancing. Seconds without a new trajectory tick (its sequence moved)
+  // while AUTONOMOUS before the island declares the HPC's commands invalid;
+  // 0 disables the check.
+  double trajectory_tick_timeout;
+  double init_status_window;
+  double timeout_operation_mode_availability_idle;
+  double mode_unavailable_debounce;
 };
 
 class MrmHandler : public ::rclcpp::NodeWithTimers<1>
@@ -104,7 +112,7 @@ private:
   // flag ("take_data" == read the cache). pull_over has no on-island operator;
   // its subscription and client are dropped (use_pull_over stays false).
   void onOperationModeAvailability(const tier4_system_msgs::msg::OperationModeAvailability & msg);
-  void onOdometry(const nav_msgs::msg::Odometry & msg);
+  void onVelocityStatus(const autoware_vehicle_msgs::msg::VelocityReport & msg);
   void onControlMode(const autoware_vehicle_msgs::msg::ControlModeReport & msg);
   void onComfortableStopStatus(const tier4_system_msgs::msg::MrmBehaviorStatus & msg);
   void onEmergencyStopStatus(const tier4_system_msgs::msg::MrmBehaviorStatus & msg);
@@ -112,8 +120,10 @@ private:
 
   tier4_system_msgs::msg::OperationModeAvailability operation_mode_availability_{};
   bool has_operation_mode_availability_{false};
-  nav_msgs::msg::Odometry odom_{};
-  bool has_odom_{false};
+  // The chassis speed (/vehicle/status/velocity_status), not localization:
+  // the standstill must be judged without the HPC (L4 N2/N4 read the same).
+  float speed_mps_{0.0f};
+  bool has_speed_{false};
   autoware_vehicle_msgs::msg::ControlModeReport control_mode_{};
   bool has_control_mode_{false};
   tier4_system_msgs::msg::MrmBehaviorStatus mrm_comfortable_stop_status_{};
@@ -206,6 +216,29 @@ private:
   bool has_stamp_current_operation_mode_become_unavailable_{false};
   bool is_operation_mode_availability_timeout{false};
   void checkOperationModeAvailabilityTimeout();
+
+  // The trajectory freshness check (L4 N2's HPC_COMMAND_INVALID for the
+  // planner): /si/in/trajectory_tick carries the HPC trajectory's sequence;
+  // only an ADVANCE counts, so a stuck or repeating sender is stale too.
+  // Armed by the first tick; latched for the drive cycle once it fires.
+  void onTrajectoryTick(const safety_island_msgs::msg::HpcHeartbeat & msg);
+  void checkTrajectoryTick();
+  uint32_t trajectory_seq_{0};
+  bool has_trajectory_tick_{false};
+  double stamp_trajectory_advance_{0.0};
+  bool is_trajectory_stale_{false};
+
+  // The input gaps while driving (2026-12, the L4 reaction budget): how far
+  // apart the island takes the heartbeat and the trajectory's advances, on
+  // its own clock, into island_input_gaps (the .cpp). Sizes the timeouts.
+  bool isDriving();
+  double availabilityTimeout();
+  // The current mode unavailable for longer than mode_unavailable_debounce (a
+  // single false sample of Autoware's availability is not an ODD exit).
+  bool isCurrentModeUnavailable();
+  bool has_unavailable_since_{false};
+  double stamp_unavailable_since_{0.0};
+  double gap_prev_availability_{0.0};
 
   // Takeover request (phase8-W7 demo extension, not upstream; porting-notes).
   // Entered on the value fault while AUTONOMOUS, left on MANUAL (the driver

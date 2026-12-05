@@ -98,10 +98,11 @@ if ISLAND_SUPERVISOR
 
 config ISLAND_SUPERVISOR_CALL_MRM_MS
 	int "call_mrm's supervised budget (ms)"
-	default 149
+	default 43
 	help
-	  The contract's mrm_handler/call_mrm max_latency (149 ms on the
-	  board: tick 118 + work 31). The handler adds it to the
+	  The contract's mrm_handler/call_mrm max_latency (43 ms on the
+	  board since 2026-12, update_rate 100: tick 12 + work 31; 149 at
+	  update_rate 10). The handler adds it to the
 	  availability's max_age (its own timeout_operation_mode_availability
 	  parameter) for the hpc_loss reaction's due from the last take.
 	  2026-rtss-work-demo:tools/eval/analysis.py reads the due back from the trace and

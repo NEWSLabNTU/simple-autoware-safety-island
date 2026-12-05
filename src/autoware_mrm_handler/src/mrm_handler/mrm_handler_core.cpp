@@ -70,7 +70,7 @@ void island_supervisor_note_speed(uint32_t speed_mm_s);
 // island-floor-inject snippet's image): 0 from boot; a debugger writes them
 // (tools/board/violations.py floor-inject drop|hold). drop: the next
 // emergency operate request is not sent, once (route 3 stays armed). hold:
-// while non-zero, the speed this handler sees in kinematic_state reads that
+// while non-zero, the speed this handler sees in velocity_status reads that
 // many mm/s (isStopped() and route 3's sample alike).
 volatile uint32_t island_debug_floor_drop;
 volatile uint32_t island_debug_floor_hold_mm_s;
@@ -125,6 +125,50 @@ double now_sec()
 {
   return static_cast<double>(nros_cpp_time_ns()) * 1e-9;
 }
+
+}  // namespace
+
+// The input gaps while driving (2026-12, the L4 reaction budget). The island's
+// timeouts on the heartbeat and the trajectory cannot be shorter than the
+// longest gap the link delivers while nothing is wrong, and only the island
+// sees those gaps on its own clock (the host sees its publishes, not the
+// serial link's). Counted while AUTONOMOUS, read over SWD after a run
+// (2026-rtss-work-demo:tools/eval/island_gaps.py). A gap ends at a take, so
+// the fault's own silence, which no take ends, is not counted.
+extern "C" {
+struct island_input_gaps_t
+{
+  uint32_t magic;               // 0x47415053 "GAPS" once written
+  uint32_t avail_hist[6];       // <=12, <=20, <=30, <=50, <=100, >100 ms
+  uint32_t avail_max_us;
+  uint32_t traj_hist[6];        // <=120, <=150, <=200, <=300, <=500, >500 ms
+  uint32_t traj_max_us;
+  uint32_t avail_idle_max_us;   // the heartbeat's largest gap while NOT driving
+  // The first fault seen in AUTONOMOUS control since the reset: bits 1 the
+  // heartbeat's timeout, 2 init failure, 4 the supervisor's latch, 8 the
+  // trajectory stale, 16 the current mode unavailable, 32 isDriving(); the
+  // heartbeat's age then; the uptime.
+  uint32_t fault_bits;
+  uint32_t fault_avail_age_us;
+  uint32_t fault_uptime_ms;
+};
+volatile island_input_gaps_t island_input_gaps;
+}
+
+namespace
+{
+void note_gap(volatile uint32_t * hist, volatile uint32_t * max_us, const uint32_t * edges_ms, double gap_s)
+{
+  const double ms = gap_s * 1000.0;
+  int i = 0;
+  while (i < 5 && ms > static_cast<double>(edges_ms[i])) ++i;
+  hist[i] = hist[i] + 1u;
+  const uint32_t us = ms * 1000.0 > 4.0e9 ? 0xFFFFFFFFu : static_cast<uint32_t>(ms * 1000.0);
+  if (us > *max_us) *max_us = us;
+  island_input_gaps.magic = 0x47415053u;
+}
+const uint32_t kAvailEdges[5] = {12u, 20u, 30u, 50u, 100u};
+const uint32_t kTrajEdges[5] = {120u, 150u, 200u, 300u, 500u};
 
 // phase8-W18: a STAMP is read by the host, so it comes from the wall clock
 // when the image has one (nano-ros issue 0758: the SNTP epoch, installed
@@ -254,13 +298,30 @@ MrmHandler::MrmHandler(::rclcpp::NodeHandle handle)
   param_.takeover_request_timeout = declare_parameter<double>("takeover_request_timeout", 10.0);
   // phase8-W27 (not upstream): how long INIT may last before it is a failure.
   param_.init_timeout = declare_parameter<double>("init_timeout", 3.0);
+  // Not upstream: the trajectory freshness check (0: off).
+  param_.trajectory_tick_timeout = declare_parameter<double>("trajectory_tick_timeout", 0.0);
+  param_.init_status_window = declare_parameter<double>("init_status_window", 0.5);
+  param_.timeout_operation_mode_availability_idle =
+    declare_parameter<double>("timeout_operation_mode_availability_idle", 0.5);
+  param_.mode_unavailable_debounce = declare_parameter<double>("mode_unavailable_debounce", 0.15);
 
   // Subscribers — resolved contract names (porting-notes 07); the polling
   // subscribers became caching callbacks (porting-notes 14).
   NROS_SUBSCRIBE(
     tier4_system_msgs::msg::OperationModeAvailability, onOperationModeAvailability,
     "/system/operation_mode/availability", ::rclcpp::QoS(1));
-  NROS_SUBSCRIBE(nav_msgs::msg::Odometry, onOdometry, "/localization/kinematic_state", ::rclcpp::QoS(1));
+  // Not upstream: the vehicle's own speed report, not /localization/kinematic_state.
+  // The standstill that ends an MRM must not depend on the HPC (the HPC-loss
+  // MRM runs with localization gone); L4's N2/N4 read this chassis signal too.
+  NROS_SUBSCRIBE(
+    autoware_vehicle_msgs::msg::VelocityReport, onVelocityStatus, "/vehicle/status/velocity_status",
+    ::rclcpp::QoS(1));
+  // Not upstream: the planner's output, condensed on the HPC to a tick whose
+  // sequence advances with each new trajectory (the full trajectory does not
+  // fit the serial link). Its absence or a frozen sequence is the planner
+  // stuck while the heartbeat lives on.
+  NROS_SUBSCRIBE(
+    safety_island_msgs::msg::HpcHeartbeat, onTrajectoryTick, "/si/in/trajectory_tick", ::rclcpp::QoS(1));
   NROS_SUBSCRIBE(
     autoware_vehicle_msgs::msg::ControlModeReport, onControlMode, "/vehicle/status/control_mode", ::rclcpp::QoS(1));
   NROS_SUBSCRIBE(
@@ -343,11 +404,25 @@ void MrmHandler::onOperationModeAvailability(
   if (island_monitors_armed_uptime_ms != 0u) {
     island_supervisor_arm(
       0u, k_uptime_get() +
-            static_cast<int64_t>(param_.timeout_operation_mode_availability * 1000.0) +
+            static_cast<int64_t>(availabilityTimeout() * 1000.0) +
             CONFIG_ISLAND_SUPERVISOR_CALL_MRM_MS);
   }
 #endif
   arrivals_operation_mode_availability_.note(stamp_operation_mode_availability_);
+  {
+    const bool driving = isDriving();
+    // The gap that ends at the first take of a drive counts too: the
+    // engagement's own traffic crosses the same link.
+    if (driving && gap_prev_availability_ > 0.0) {
+      note_gap(island_input_gaps.avail_hist, &island_input_gaps.avail_max_us, kAvailEdges,
+               stamp_operation_mode_availability_ - gap_prev_availability_);
+    } else if (gap_prev_availability_ > 0.0) {
+      const double us = (stamp_operation_mode_availability_ - gap_prev_availability_) * 1e6;
+      const uint32_t u = us > 4.0e9 ? 0xFFFFFFFFu : static_cast<uint32_t>(us);
+      if (u > island_input_gaps.avail_idle_max_us) island_input_gaps.avail_idle_max_us = u;
+    }
+    gap_prev_availability_ = stamp_operation_mode_availability_;
+  }
   operation_mode_availability_ = msg;
   has_operation_mode_availability_ = true;
 
@@ -370,19 +445,19 @@ void MrmHandler::onOperationModeAvailability(
   is_emergency_holding_ = (emergency_duration > param_.timeout_emergency_recovery);
 }
 
-void MrmHandler::onOdometry(const nav_msgs::msg::Odometry & msg)
+void MrmHandler::onVelocityStatus(const autoware_vehicle_msgs::msg::VelocityReport & msg)
 {
   // phase9-W4 rerun (F4): this sample's take and source stamp into the trace
-  ISLAND_TRACE_TAKE_BIND(MRM_HANDLER_KINEMATIC_STATE);
-  odom_ = msg;
-  has_odom_ = true;
+  ISLAND_TRACE_TAKE_BIND(MRM_HANDLER_VELOCITY_STATUS);
+  speed_mps_ = msg.longitudinal_velocity;
+  has_speed_ = true;
 #if defined(__ZEPHYR__) && defined(CONFIG_ISLAND_DEBUG_FLOOR_INJECT)
   // phase15-S4: the vehicle does not decelerate, as far as the island sees.
   {
     static bool hold_seen = false;
     const uint32_t hold = island_debug_floor_hold_mm_s;
     if (hold != 0u) {
-      odom_.twist.twist.linear.x = static_cast<double>(hold) * 1e-3;
+      speed_mps_ = static_cast<float>(hold) * 1e-3f;
       if (!hold_seen) ISLAND_TRACE(ISLAND_MK_SUPERVISOR_INJECT, 0xFFFFFFFAu);
     }
     hold_seen = hold != 0u;
@@ -392,8 +467,52 @@ void MrmHandler::onOdometry(const nav_msgs::msg::Odometry & msg)
   // phase11-S6: route 2 judges the standstill on the reaction thread from
   // this, the latest speed (|v| in mm/s; 0 is isStopped()'s < 0.001 m/s).
   island_supervisor_note_speed(
-    static_cast<uint32_t>(abs_d(odom_.twist.twist.linear.x) * 1000.0));
+    static_cast<uint32_t>(abs_d(static_cast<double>(speed_mps_)) * 1000.0));
 #endif
+}
+
+void MrmHandler::onTrajectoryTick(const safety_island_msgs::msg::HpcHeartbeat & msg)
+{
+  if (!has_trajectory_tick_ || msg.sequence != trajectory_seq_) {
+    trajectory_seq_ = msg.sequence;
+    const double t = now_sec();
+    if (has_trajectory_tick_ && isDriving()) {
+      note_gap(island_input_gaps.traj_hist, &island_input_gaps.traj_max_us, kTrajEdges,
+               t - stamp_trajectory_advance_);
+    }
+    stamp_trajectory_advance_ = t;
+    has_trajectory_tick_ = true;
+  }
+}
+
+// Autoware drives the car: control mode and operation mode AUTONOMOUS, and
+// the planner has started (a trajectory tick heard). Autoware's operation
+// mode reads AUTONOMOUS from the ego's spawn, tens of seconds before the
+// planner's first trajectory, while the car is held stopped and the link
+// carries the spawn's bursts.
+bool MrmHandler::isDriving()
+{
+  using autoware_adapi_v1_msgs::msg::OperationModeState;
+  return has_trajectory_tick_ && isControlModeAutonomous() &&
+         getCurrentOperationMode() == OperationModeState::AUTONOMOUS;
+}
+
+void MrmHandler::checkTrajectoryTick()
+{
+  if (is_trajectory_stale_ || param_.trajectory_tick_timeout <= 0.0 || !has_trajectory_tick_) return;
+  using autoware_adapi_v1_msgs::msg::OperationModeState;
+  if (!isControlModeAutonomous() || getCurrentOperationMode() != OperationModeState::AUTONOMOUS) {
+    // Not driving: nothing to judge, and the next drive starts afresh.
+    stamp_trajectory_advance_ = now_sec();
+    return;
+  }
+  const double age = now_sec() - stamp_trajectory_advance_;
+  if (age > param_.trajectory_tick_timeout) {
+    is_trajectory_stale_ = true;
+    ISLAND_PRINTF(
+      "[mrm_handler] HPC command invalid: no new trajectory for %d ms (seq %u)\n",
+      static_cast<int>(age * 1000.0), static_cast<unsigned>(trajectory_seq_));
+  }
 }
 
 void MrmHandler::onControlMode(const autoware_vehicle_msgs::msg::ControlModeReport & msg)
@@ -620,7 +739,7 @@ bool MrmHandler::requestMrmBehavior(uint16_t mrm_behavior, RequestType request_t
   // standstill. Due = this call + the comfortable settle at the entry speed
   // + its response (CONFIG_ISLAND_SUPERVISOR_COMFORTABLE_MS) + how late the
   // island sees a standstill (CONFIG_ISLAND_SUPERVISOR_STANDSTILL_OBSERVE_MS:
-  // a kinematic_state period + the link); cancelled with
+  // a velocity_status period + the link); cancelled with
   // the stop. The handler clears it itself when it sees the standstill
   // (updateMrmState), the reaction thread judges it at the due otherwise.
   if (mrm_behavior == MrmState::COMFORTABLE_STOP) {
@@ -659,7 +778,7 @@ void MrmHandler::drainMrmClientReplies()
 // phase8-W27: the required inputs are upstream's isDataReady() list -- the
 // availability, and each operator status in use, reporting anything but
 // NOT_AVAILABLE -- plus the operation mode state, without which every mode
-// reads UNKNOWN and so "not available". Odometry and the control mode are not
+// reads UNKNOWN and so "not available". The speed and the control mode are not
 // in it, as upstream: before they are heard the handler reads "not stopped"
 // and "not AUTONOMOUS", the cautious defaults (an MRM is not declared
 // finished, and none is started for a vehicle that is not in autonomous
@@ -680,9 +799,12 @@ void MrmHandler::drainMrmClientReplies()
 //       restarts the count), at most timeout_operation_mode_availability
 //       apart, the newer one at most that old at the tick. They have no
 //       timeout parameter of their own; the operators publish their status
-//       every tick (10 Hz and 30 Hz), and the availability timeout is the
-//       only stream bound the handler has, 5 periods of the slower one. RUN
-//       does not watch them (as before), so this is a start-up rule only.
+//       every tick (10 Hz and 30 Hz). Until 2026-12 the bound was the
+//       availability timeout (0.5 s, 5 periods of the slower one); since the
+//       availability timeout is 0.05 s (the L4 reaction budget) it is
+//       init_status_window (0.5 s), or a 10 Hz operator never establishes
+//       and the handler stays in its init failure. RUN does not watch them
+//       (as before), so this is a start-up rule only.
 //   operation_mode_state  ONE sample. It is TRANSIENT_LOCAL and published on
 //       change (default_adapi latches it), so a second sample may never come
 //       and a "two samples" rule would never end INIT. The sample is the
@@ -696,6 +818,7 @@ void MrmHandler::getUnestablishedInputs(uint32_t & never_heard, uint32_t & not_s
 {
   const double now = now_sec();
   const double window = param_.timeout_operation_mode_availability;
+  const double status_window = param_.init_status_window;
   never_heard = 0;
   not_steady = 0;
 
@@ -710,14 +833,14 @@ void MrmHandler::getUnestablishedInputs(uint32_t & never_heard, uint32_t & not_s
   if (param_.use_comfortable_stop) {
     if (!has_mrm_comfortable_stop_status_) {
       never_heard |= INPUT_COMFORTABLE_STOP_STATUS;
-    } else if (!isEstablished(arrivals_comfortable_stop_status_, window, now)) {
+    } else if (!isEstablished(arrivals_comfortable_stop_status_, status_window, now)) {
       not_steady |= INPUT_COMFORTABLE_STOP_STATUS;
     }
   }
 
   if (!has_mrm_emergency_stop_status_) {
     never_heard |= INPUT_EMERGENCY_STOP_STATUS;
-  } else if (!isEstablished(arrivals_emergency_stop_status_, window, now)) {
+  } else if (!isEstablished(arrivals_emergency_stop_status_, status_window, now)) {
     not_steady |= INPUT_EMERGENCY_STOP_STATUS;
   }
 }
@@ -802,14 +925,29 @@ bool MrmHandler::updatePhase()
 // state (emergency stop, no takeover request) on the first tick that runs.
 bool MrmHandler::isInputLost()
 {
-  return is_operation_mode_availability_timeout || is_init_failed_ || is_supervisor_latched_;
+  return is_operation_mode_availability_timeout || is_init_failed_ || is_supervisor_latched_ ||
+         is_trajectory_stale_;
+}
+
+// 2026-12 (the L4 reaction budget): the heartbeat's bound is
+// timeout_operation_mode_availability (0.05 s) while Autoware drives the car
+// (isDriving: control and operation mode AUTONOMOUS, the planner started), and
+// timeout_operation_mode_availability_idle (0.5 s, the bound before) while it
+// does not. Outside a drive the serial link carries bursts the heartbeat
+// waits behind (the ego's spawn starts the vehicle's 40 Hz reports while the
+// vehicle already reports AUTONOMOUS control, before Autoware engages; the
+// bring-up's discovery), up to 193 ms on the board, and the car is held
+// stopped, so a loss there has no motion to stop. While driving the gaps
+// stayed under 46 ms (tools/eval/island_gaps.py in 2026-rtss-work-demo).
+double MrmHandler::availabilityTimeout()
+{
+  return isDriving() ? param_.timeout_operation_mode_availability
+                     : param_.timeout_operation_mode_availability_idle;
 }
 
 void MrmHandler::checkOperationModeAvailabilityTimeout()
 {
-  if (
-    (now_sec() - stamp_operation_mode_availability_) >
-    param_.timeout_operation_mode_availability) {
+  if ((now_sec() - stamp_operation_mode_availability_) > availabilityTimeout()) {
     is_operation_mode_availability_timeout = true;
   } else {
     is_operation_mode_availability_timeout = false;
@@ -833,13 +971,25 @@ void MrmHandler::onTimer()
   }
 
   checkOperationModeAvailabilityTimeout();
+  checkTrajectoryTick();
 #if defined(__ZEPHYR__) && defined(CONFIG_ISLAND_SUPERVISOR)
   is_supervisor_latched_ = island_supervisor_latched() != 0u;
 #endif
   // call_mrm is this same body on a tick where the availability stream has
   // gone stale, or (phase8-W7) says the current mode is not available: the
   // two faults the contract's `call_mrm` answers.
-  const bool is_fault = is_operation_mode_availability_timeout || !isAvailableCurrentOperationMode();
+  const bool is_fault = is_operation_mode_availability_timeout || is_trajectory_stale_ ||
+                        isCurrentModeUnavailable();
+  if (island_input_gaps.fault_bits == 0u && isControlModeAutonomous() && (is_fault || isInputLost())) {
+    const double age_us = (now_sec() - stamp_operation_mode_availability_) * 1e6;
+    island_input_gaps.fault_avail_age_us = age_us > 4.0e9 ? 0xFFFFFFFFu : static_cast<uint32_t>(age_us);
+    island_input_gaps.fault_uptime_ms = static_cast<uint32_t>(nros_cpp_time_ns() / 1000000u);
+    island_input_gaps.fault_bits = 0x80000000u | (is_operation_mode_availability_timeout ? 1u : 0u) |
+                                   (is_init_failed_ ? 2u : 0u) | (is_supervisor_latched_ ? 4u : 0u) |
+                                   (is_trajectory_stale_ ? 8u : 0u) |
+                                   (isCurrentModeUnavailable() ? 16u : 0u) |
+                                   (isDriving() ? 32u : 0u);
+  }
   if (is_fault) {
     ISLAND_TRACE(ISLAND_MK_PATH_MRM_HANDLER_CALL_MRM_ENTRY, mrm_state_.state);
 #if defined(__ZEPHYR__) && defined(CONFIG_ISLAND_DEBUG_OVERRUN)
@@ -1025,6 +1175,16 @@ bool MrmHandler::updateTakeoverRequest(const bool is_control_mode_autonomous)
     if (is_takeover_requested_) clearTakeoverRequest("the availability stream stopped");
     return false;
   }
+  // A takeover window is safe only while the ADS can still drive through it.
+  // Without the comfortable stop, planning itself is gone (the HPC's
+  // diagnostic graph makes comfortable_stop depend on /autoware/planning):
+  // the vehicle would follow a stale trajectory for the whole window. Take
+  // the MRM at once instead, also when this happens mid-window. An ODD exit
+  // clears only `autonomous` (availability_gate), so it still asks.
+  if (!operation_mode_availability_.comfortable_stop) {
+    if (is_takeover_requested_) clearTakeoverRequest("the comfortable stop is unavailable");
+    return false;
+  }
   if (!is_takeover_requested_) {
     is_takeover_requested_ = true;
     stamp_takeover_request_ = now_sec();
@@ -1102,14 +1262,14 @@ uint16_t MrmHandler::getCurrentMrmBehavior()
 
 bool MrmHandler::isStopped()
 {
-  if (!has_odom_) return false;
+  if (!has_speed_) return false;
   constexpr auto th_stopped_velocity = 0.001;
-  return (abs_d(odom_.twist.twist.linear.x) < th_stopped_velocity);
+  return (abs_d(static_cast<double>(speed_mps_)) < th_stopped_velocity);
 }
 
 bool MrmHandler::isEmergency()
 {
-  return !isAvailableCurrentOperationMode() || is_emergency_holding_ || isInputLost();
+  return isCurrentModeUnavailable() || is_emergency_holding_ || isInputLost();
 }
 
 bool MrmHandler::isControlModeAutonomous()
@@ -1138,6 +1298,25 @@ bool MrmHandler::isArrivedAtGoal()
   using autoware_adapi_v1_msgs::msg::OperationModeState;
   if (!has_operation_mode_state_) return false;
   return operation_mode_state_.mode == OperationModeState::STOP;
+}
+
+// 2026-12: Autoware's availability can say "not available" for one sample (100 ms at
+// the gate's 100 Hz) around an engagement and recover on the next; at the 100 Hz tick
+// the handler saw it and took the emergency stop. A real ODD exit persists, so the
+// value fault counts once it has lasted mode_unavailable_debounce (0.15 s); the
+// contract charges that to odd_exit's detection.
+bool MrmHandler::isCurrentModeUnavailable()
+{
+  if (isAvailableCurrentOperationMode()) {
+    has_unavailable_since_ = false;
+    return false;
+  }
+  const double now = now_sec();
+  if (!has_unavailable_since_) {
+    has_unavailable_since_ = true;
+    stamp_unavailable_since_ = now;
+  }
+  return (now - stamp_unavailable_since_) >= param_.mode_unavailable_debounce;
 }
 
 bool MrmHandler::isAvailableCurrentOperationMode()

@@ -226,12 +226,13 @@ NROS_TIMER_MARKERS = {
     "END": ("NROS_TIMER_END", "timer slot (the bound timer only)"),
 }
 # (subscriber endpoint ref, forward one take in N): the three inputs whose link
-# hop F4 measures. kinematic_state arrives at 10 Hz and control_cmd at 30 Hz;
-# both are thinned to 2.5 Hz to fit the RAM trace window (phase9-C2: at 1 and
+# hop F4 measures. velocity_status arrives at the bridge's rate (20-40 Hz,
+# not downsampled by the gateway) and control_cmd at 30 Hz; both are thinned
+# to about 2.5 Hz to fit the RAM trace window (phase9-C2: at 1 and
 # 3 the takes were 40-46 % of the board trace's bytes; docs/tracing.md
 # sections 8 and 9). operation_mode_state changes rarely and is kept whole.
 NROS_TAKE_INPUTS = [
-    ("/mrm_handler/kinematic_state", 4),
+    ("/mrm_handler/velocity_status", 12),
     ("/mrm_handler/operation_mode_state", 1),
     ("/mrm_emergency_stop_operator/control_cmd", 12),
 ]

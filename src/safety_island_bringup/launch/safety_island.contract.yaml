@@ -480,7 +480,7 @@ acknowledged:
 # the board's traces; the subscribers below name their link and state no
 # number of their own. The three flows were measured separately, from
 # different end points, and are kept apart: one number for all three would
-# raise kinematic_state's from 36 to 56 ms, which the hpc_loss overrun row
+# raise velocity_status's from 36 to 56 ms, which the hpc_loss overrun row
 # (7.67 ms of slack) does not have, without any run having observed it.
 # The clocks across the UART are not synchronised (the island's take is put
 # on the host clock by merge.py's alignment), so `check --against` reports
@@ -509,21 +509,18 @@ links:
           n: 12
           margin: 0.2
           run: "board, phase9-C7 fr-a1..3 and fr-b1..3 (max fr-a3), image df1bf38a1090bb46"
-  # The localization's kinematic_state, which the supervisor's standstill
-  # observation reads (period 100 + this = 136, CONFIG_ISLAND_SUPERVISOR_
-  # STANDSTILL_OBSERVE_MS). The publisher's stamp on the host to the take,
-  # 11.73-29.43 ms over 361 samples of 11 board runs; 29.43 x 1.2 = 35.32 ->
-  # 36. Takes held by an injected overrun of the handler's tick are not
-  # transport and are left out (2: 136.34 s6-ov6, 269.11 s7k-ov1).
-  localization_kinematic_state:
+  # The vehicle's own speed report (/vehicle/status/velocity_status), which
+  # the supervisor's standstill observation reads (period 100 + this = 136,
+  # CONFIG_ISLAND_SUPERVISOR_STANDSTILL_OBSERVE_MS). It replaced the
+  # localization's kinematic_state (2026-12, the L4 HPC-loss scenario): the
+  # standstill that ends an MRM must not depend on the HPC. Not yet measured
+  # on the board: 36 ms is kinematic_state's measured bound (29.43 ms x 1.2,
+  # 361 samples) carried as a requirement over the same UART, for a frame
+  # several times smaller (no pose or covariances). Re-measure and replace.
+  vehicle_velocity_status:
     max_transport:
       duration: 36ms
-      source:
-        measured:
-          max: 29.43ms
-          n: 361
-          margin: 0.2
-          run: "board, s7k-ov1,-ov2,-st1,-st2,-in1..3 (image cc14139c, max s7k-in1) and s6-ov6,-ov7,-st6,-st7 (image 74451cc2)"
+      source: requirement
   # The vehicle's control_mode, downsampled 40 -> 10 Hz by the gateway
   # (2026-rtss-work-demo:demo/l3/router/island-gateway.json5): the hop
   # includes the wait for the next sample the downsampler passes. The host
@@ -585,6 +582,9 @@ hazards:
     requirement: { id: SG-02, source: "island HARA (illustrative)" }
     monitors: [/system/operation_mode/availability]
     on: reported
+    # 2026-12: the handler counts the reported value once it has lasted
+    # mode_unavailable_debounce (0.15 s), so the detection carries it.
+    detection: { duration: 150ms, source: requirement }
     when: { field: autonomous, equals: false }
     entry_speed: $(let odd_speed_bound)
     ftti: { duration: 30s, source: requirement }
@@ -680,11 +680,11 @@ nodes:
             # serve with due = this settle at the entry speed (profile
             # 9996.67 + response 943 = 10939.67,
             # CONFIG_ISLAND_SUPERVISOR_COMFORTABLE_MS 10940) + how late the
-            # island sees standstill (136: one kinematic_state period 100 +
+            # island sees standstill (136: one velocity_status period 100 +
             # its max_transport 36, CONFIG_ISLAND_SUPERVISOR_
             # STANDSTILL_OBSERVE_MS; play_launch derives it from `observes`).
             # At the due a vehicle not at standstill by the latest
-            # kinematic_state escalates to the emergency stop: a k_timer and
+            # velocity_status escalates to the emergency stop: a k_timer and
             # a thread above the executor, which command it directly (the
             # direct path, as call_mrm's supervision). The overrun case
             # (`supervised-fit`) is the comfortable rung's total 21393.67 +
@@ -694,7 +694,7 @@ nodes:
             supervise:
               enters: emergency_stop
               mechanism: timer
-              observes: { input: mrm_handler/kinematic_state }
+              observes: { input: mrm_handler/velocity_status }
               resume: { after: 3 periods }
     pub:
       # Both are TRANSIENT_LOCAL in the source (QoS(1).transient_local()): a
@@ -756,7 +756,7 @@ nodes:
             # island's route 3 (island_supervisor.c): armed at the handler's
             # emergency_stop call, due = that settle + the standstill
             # observation (136, as route 2's). At the due a vehicle not at
-            # standstill by the latest kinematic_state latches the
+            # standstill by the latest velocity_status latches the
             # safe-state output, and the direct path publishes the braking
             # command itself (island.floor_override below): it covers a
             # lost operate request and an operator whose tick does not run.
@@ -814,7 +814,7 @@ nodes:
             supervise:
               reaction: island.floor_override
               mechanism: timer
-              observes: { input: mrm_handler/kinematic_state }
+              observes: { input: mrm_handler/velocity_status }
               early: { within: 1319ms, decrease: 0.25 m/s }
               resume: { after: 3 periods }
     sub:
@@ -857,6 +857,12 @@ nodes:
       # established is an init failure answered like an availability loss. rlm has no key
       # for a start-up budget, so it is stated here and not checked.
       init_timeout: { type: double }
+      # 2026-12: the operator statuses' establishment window (no longer the
+      # availability timeout, now 0.05 s) and the planner-stuck check.
+      init_status_window: { type: double }
+      timeout_operation_mode_availability_idle: { type: double }
+      mode_unavailable_debounce: { type: double }
+      trajectory_tick_timeout: { type: double }
     cli:
       # Send-and-poll (porting-notes 14): the request is fired on the tick and
       # the reply drained on later ticks, so the handler never waits on the
@@ -871,9 +877,13 @@ nodes:
         trigger:
           timer:
             rate: $(param update_rate) Hz
+            # 2026-12 (the L4 reaction budget): update_rate 100. The jitter
+            # is phase9-C7's (ticks 99.00-101.01 ms apart, 1121 gaps, the
+            # current executor); W8's 14.84 ms is a whole period at 100 Hz.
+            # PROVISIONAL until re-measured at 100 Hz on the board.
             jitter:
-              duration: 18ms
-              source: { measured: { max: 14.84ms, n: 1641, margin: 0.2 } }
+              duration: 2ms
+              source: { measured: { max: 1.01ms, n: 1121, margin: 0.2 } }
         output:
           - mrm_state
           - takeover_request_state
@@ -881,7 +891,7 @@ nodes:
         # One tick of `update_rate: 10`. A timer callback that has not
         # finished when the next tick is due is late by any definition, so
         # the period is the budget; it is not a new number.
-        max_latency: { duration: 100ms, source: derived }
+        max_latency: { duration: 10ms, source: derived }
       # THE REACTION. This is the same callback body as `on_timer` -- the
       # handler notices the stale availability stamp, or the cleared
       # `autonomous`, on a tick and reacts from there; there is no separate
@@ -944,12 +954,12 @@ nodes:
           - comfortable_stop_operate
           - emergency_stop_operate
         max_latency:
-          duration: 149ms
+          duration: 43ms
           source:
             measured:
               margin: 0.2
               terms:
-                tick: { period: 100ms, max: 14.84ms, n: 1641 }
+                tick: { period: 10ms, max: 1.01ms, n: 1121 }
                 work: { max: 25.04ms, n: 13 }
           # phase11-S6: supervised by the board's timer rung
           # (CONFIG_ISLAND_SUPERVISOR), for both hazards: hpc_loss's due is
@@ -988,12 +998,12 @@ nodes:
         trigger: { input: [control_mode] }
         output: [takeover_request_state]
         max_latency:
-          duration: 149ms
+          duration: 43ms
           source:
             measured:
               margin: 0.2
               terms:
-                tick: { period: 100ms, max: 14.84ms, n: 1641 }
+                tick: { period: 10ms, max: 1.01ms, n: 1121 }
                 work: { max: 25.04ms, n: 13 }
     sub:
       # `max_age` is `timeout_operation_mode_availability: 0.5` from this
@@ -1022,9 +1032,15 @@ nodes:
         # the host, offers rclcpp's default AUTOMATIC liveliness, which a
         # MANUAL_BY_TOPIC request is RxO-incompatible with under DDS.
         # Dropping it moves no verdict, total or derived knob.
+        # 2026-12: the bound that holds at ALL times, so the one nano-ros's
+        # runtime monitor may enforce: 500 ms, the handler's bound while the
+        # car is held stopped (timeout_operation_mode_availability_idle). The
+        # handler's own 50 ms bound applies only while Autoware drives
+        # (mrm_handler_core.cpp, availabilityTimeout()); at 50 ms here the
+        # monitor latched the safe state on the bring-up's ~100 ms gaps.
         max_age:
           duration: 500ms
-          param: timeout_operation_mode_availability
+          param: timeout_operation_mode_availability_idle
           source: requirement
         # Behind the serial link (phase8-W30): its transport is its own, not
         # the topic's (a host subscriber of the same topic has none), named
@@ -1039,15 +1055,23 @@ nodes:
           on: [omission, reported]
           mechanism: application
           reaction: call_mrm
-          within: { duration: 149ms, source: derived }   # the reaction path's own budget (`reaction-within`)
+          within: { duration: 43ms, source: derived }   # the reaction path's own budget (`reaction-within`)
       # The comfortable settle's supervision sees standstill here
       # (`observes:` above): the handler notes the speed of every take, and
       # route 2 judges the latest at its due, so its observation delay
       # (CONFIG_ISLAND_SUPERVISOR_STANDSTILL_OBSERVE_MS 136) is one period
-      # 100 + this link's 36 (`links.localization_kinematic_state`).
-      kinematic_state:
+      # 100 + this link's 36 (`links.vehicle_velocity_status`).
+      velocity_status:
         min_rate: 10Hz
-        link: localization_kinematic_state
+        link: vehicle_velocity_status
+        qos: { depth: 1 }
+      # The planner's output, condensed on the HPC to one tick per new
+      # trajectory (2026-rtss-work-demo:demo/host_ws trajectory_tick; Autoware
+      # plans at about 10 Hz). The handler's own freshness check
+      # (trajectory_tick_timeout) judges it: only a sequence ADVANCE counts
+      # (L4 N2, HPC_COMMAND_INVALID), so the rate floor here is Autoware's.
+      trajectory_tick:
+        min_rate: 5Hz
         qos: { depth: 1 }
       # Behind the same UART, downsampled by the gateway
       # (`links.gateway_control_mode`).
@@ -1093,7 +1117,7 @@ nodes:
       # window is the overrun's business, not a rate fault, so the island's
       # own streams promise 9 and 27 (one period of slack per window) and
       # the handler requires the same of the operators' status. The host's
-      # streams (kinematic_state, control_mode, control_cmd, the detector)
+      # streams (velocity_status, control_mode, control_cmd, the detector)
       # keep their floors: they are requirements on Autoware. Budgets are
       # unchanged: they derive from `update_rate`, not from the floor.
       mrm_state: { min_rate: 9Hz, qos: { durability: volatile } }
@@ -1187,11 +1211,16 @@ topics:
     external: pub
     pub: [/availability_gate/availability]
     sub: [mrm_handler/operation_mode_availability]
-    rate: 10Hz
-  /localization/kinematic_state:
-    type: nav_msgs/msg/Odometry
+    rate: 100Hz
+  /vehicle/status/velocity_status:
+    type: autoware_vehicle_msgs/msg/VelocityReport
     external: pub
-    sub: [mrm_handler/kinematic_state]
+    sub: [mrm_handler/velocity_status]
+    rate: 10Hz
+  /si/in/trajectory_tick:
+    type: safety_island_msgs/msg/HpcHeartbeat
+    external: pub
+    sub: [mrm_handler/trajectory_tick]
     rate: 10Hz
   /vehicle/status/control_mode:
     type: autoware_vehicle_msgs/msg/ControlModeReport
