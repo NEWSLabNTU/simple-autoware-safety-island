@@ -68,6 +68,7 @@ struct Param
   double trajectory_tick_timeout;
   double init_status_window;
   double timeout_operation_mode_availability_idle;
+  double mode_unavailable_debounce;
 };
 
 class MrmHandler : public ::rclcpp::NodeWithTimers<1>
@@ -232,6 +233,11 @@ private:
   // its own clock, into island_input_gaps (the .cpp). Sizes the timeouts.
   bool isDriving();
   double availabilityTimeout();
+  // The current mode unavailable for longer than mode_unavailable_debounce (a
+  // single false sample of Autoware's availability is not an ODD exit).
+  bool isCurrentModeUnavailable();
+  bool has_unavailable_since_{false};
+  double stamp_unavailable_since_{0.0};
   double gap_prev_availability_{0.0};
 
   // Takeover request (phase8-W7 demo extension, not upstream; porting-notes).

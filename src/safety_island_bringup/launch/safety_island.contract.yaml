@@ -582,6 +582,9 @@ hazards:
     requirement: { id: SG-02, source: "island HARA (illustrative)" }
     monitors: [/system/operation_mode/availability]
     on: reported
+    # 2026-12: the handler counts the reported value once it has lasted
+    # mode_unavailable_debounce (0.15 s), so the detection carries it.
+    detection: { duration: 150ms, source: requirement }
     when: { field: autonomous, equals: false }
     entry_speed: $(let odd_speed_bound)
     ftti: { duration: 30s, source: requirement }
@@ -858,6 +861,7 @@ nodes:
       # availability timeout, now 0.05 s) and the planner-stuck check.
       init_status_window: { type: double }
       timeout_operation_mode_availability_idle: { type: double }
+      mode_unavailable_debounce: { type: double }
       trajectory_tick_timeout: { type: double }
     cli:
       # Send-and-poll (porting-notes 14): the request is fired on the tick and

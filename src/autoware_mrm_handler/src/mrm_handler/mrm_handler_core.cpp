@@ -303,6 +303,7 @@ MrmHandler::MrmHandler(::rclcpp::NodeHandle handle)
   param_.init_status_window = declare_parameter<double>("init_status_window", 0.5);
   param_.timeout_operation_mode_availability_idle =
     declare_parameter<double>("timeout_operation_mode_availability_idle", 0.5);
+  param_.mode_unavailable_debounce = declare_parameter<double>("mode_unavailable_debounce", 0.15);
 
   // Subscribers — resolved contract names (porting-notes 07); the polling
   // subscribers became caching callbacks (porting-notes 14).
@@ -978,7 +979,7 @@ void MrmHandler::onTimer()
   // gone stale, or (phase8-W7) says the current mode is not available: the
   // two faults the contract's `call_mrm` answers.
   const bool is_fault = is_operation_mode_availability_timeout || is_trajectory_stale_ ||
-                        !isAvailableCurrentOperationMode();
+                        isCurrentModeUnavailable();
   if (island_input_gaps.fault_bits == 0u && isControlModeAutonomous() && (is_fault || isInputLost())) {
     const double age_us = (now_sec() - stamp_operation_mode_availability_) * 1e6;
     island_input_gaps.fault_avail_age_us = age_us > 4.0e9 ? 0xFFFFFFFFu : static_cast<uint32_t>(age_us);
@@ -986,7 +987,7 @@ void MrmHandler::onTimer()
     island_input_gaps.fault_bits = 0x80000000u | (is_operation_mode_availability_timeout ? 1u : 0u) |
                                    (is_init_failed_ ? 2u : 0u) | (is_supervisor_latched_ ? 4u : 0u) |
                                    (is_trajectory_stale_ ? 8u : 0u) |
-                                   (!isAvailableCurrentOperationMode() ? 16u : 0u) |
+                                   (isCurrentModeUnavailable() ? 16u : 0u) |
                                    (isDriving() ? 32u : 0u);
   }
   if (is_fault) {
@@ -1268,7 +1269,7 @@ bool MrmHandler::isStopped()
 
 bool MrmHandler::isEmergency()
 {
-  return !isAvailableCurrentOperationMode() || is_emergency_holding_ || isInputLost();
+  return isCurrentModeUnavailable() || is_emergency_holding_ || isInputLost();
 }
 
 bool MrmHandler::isControlModeAutonomous()
@@ -1297,6 +1298,25 @@ bool MrmHandler::isArrivedAtGoal()
   using autoware_adapi_v1_msgs::msg::OperationModeState;
   if (!has_operation_mode_state_) return false;
   return operation_mode_state_.mode == OperationModeState::STOP;
+}
+
+// 2026-12: Autoware's availability can say "not available" for one sample (100 ms at
+// the gate's 100 Hz) around an engagement and recover on the next; at the 100 Hz tick
+// the handler saw it and took the emergency stop. A real ODD exit persists, so the
+// value fault counts once it has lasted mode_unavailable_debounce (0.15 s); the
+// contract charges that to odd_exit's detection.
+bool MrmHandler::isCurrentModeUnavailable()
+{
+  if (isAvailableCurrentOperationMode()) {
+    has_unavailable_since_ = false;
+    return false;
+  }
+  const double now = now_sec();
+  if (!has_unavailable_since_) {
+    has_unavailable_since_ = true;
+    stamp_unavailable_since_ = now;
+  }
+  return (now - stamp_unavailable_since_) >= param_.mode_unavailable_debounce;
 }
 
 bool MrmHandler::isAvailableCurrentOperationMode()

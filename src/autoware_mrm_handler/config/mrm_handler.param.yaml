@@ -19,6 +19,10 @@
     update_rate: 100
     timeout_operation_mode_availability: 0.05
     timeout_operation_mode_availability_idle: 0.5
+    # A value fault (the current mode not available) counts once it has lasted
+    # this long: Autoware's availability can say "not available" for a single
+    # 10 Hz sample around an engagement (seen on the booth, 1 run in ~10).
+    mode_unavailable_debounce: 0.15
     timeout_call_mrm_behavior: 0.01
     timeout_cancel_mrm_behavior: 0.01
     use_emergency_holding: false
