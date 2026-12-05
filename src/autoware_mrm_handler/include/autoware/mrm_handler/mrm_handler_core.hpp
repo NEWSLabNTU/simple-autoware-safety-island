@@ -66,6 +66,8 @@ struct Param
   // while AUTONOMOUS before the island declares the HPC's commands invalid;
   // 0 disables the check.
   double trajectory_tick_timeout;
+  double init_status_window;
+  double timeout_operation_mode_availability_idle;
 };
 
 class MrmHandler : public ::rclcpp::NodeWithTimers<1>
@@ -224,6 +226,13 @@ private:
   bool has_trajectory_tick_{false};
   double stamp_trajectory_advance_{0.0};
   bool is_trajectory_stale_{false};
+
+  // The input gaps while driving (2026-12, the L4 reaction budget): how far
+  // apart the island takes the heartbeat and the trajectory's advances, on
+  // its own clock, into island_input_gaps (the .cpp). Sizes the timeouts.
+  bool isDriving();
+  double availabilityTimeout();
+  double gap_prev_availability_{0.0};
 
   // Takeover request (phase8-W7 demo extension, not upstream; porting-notes).
   // Entered on the value fault while AUTONOMOUS, left on MANUAL (the driver

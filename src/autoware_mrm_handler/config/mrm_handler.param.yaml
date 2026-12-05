@@ -2,8 +2,23 @@
 ---
 /**:
   ros__parameters:
-    update_rate: 10
-    timeout_operation_mode_availability: 0.5
+    # 2026-12, the L4 reaction budget (RFC 9.2): the heartbeat comes at
+    # 100 Hz (the demo's availability_gate, period_ms 10) and the handler
+    # ticks at 100 Hz to see its loss. 0.05 s, not L4's 3 missed beats
+    # (30 ms): on the board, while driving, the heartbeat arrived up to
+    # 36.67 ms apart (8,603 gaps over six drives, 18 over 30 ms; the serial
+    # link's queueing, the gate's own publish gaps stay under 10.3 ms), so
+    # 30 ms would stop the car for nothing about three times a drive.
+    # 36.67 x 1.2 = 44 -> 50. 2026-rtss-work-demo:tools/eval/island_gaps.py
+    # reads the gaps off the board.
+    # That bound applies while Autoware drives (control and operation mode
+    # AUTONOMOUS, and the planner has sent its first trajectory tick);
+    # outside a drive the link's bursts (the ego's spawn, the bring-up) delay
+    # the heartbeat up to ~200 ms and the car is held stopped, so the bound
+    # is the _idle one, 0.5 s as before.
+    update_rate: 100
+    timeout_operation_mode_availability: 0.05
+    timeout_operation_mode_availability_idle: 0.5
     timeout_call_mrm_behavior: 0.01
     timeout_cancel_mrm_behavior: 0.01
     use_emergency_holding: false
@@ -30,12 +45,19 @@
     # operator statuses; one sample for the operation mode state (latched,
     # published on change).
     init_timeout: 3.0
+    # 2026-12: the operator statuses' establishment window (two samples at
+    # most this far apart), their own since the availability timeout became
+    # 0.05 s; the comfortable stop operator publishes at 10 Hz.
+    init_status_window: 0.5
     # Not upstream (the L4 planner-stuck scenario; L4 N2 HPC_COMMAND_INVALID):
     # while AUTONOMOUS, no new trajectory tick (/si/in/trajectory_tick, its
     # sequence advanced) for this long means the HPC's commands are invalid:
     # the emergency stop at once, latched. Autoware plans at ~10 Hz; the
     # bound is set from the gaps measured on the loaded booth Orin. 0: off.
-    trajectory_tick_timeout: 1.0
+    # 0.3 s (2026-12; 1.0 before): new trajectories arrived on the board up
+    # to 148.05 ms apart while driving (866 gaps over six drives; the host
+    # saw none over 200 ms in 20 drives before).
+    trajectory_tick_timeout: 0.3
 
     # setting whether to turn hazard lamp on for each situation
     turning_hazard_on:

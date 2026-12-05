@@ -126,6 +126,50 @@ double now_sec()
   return static_cast<double>(nros_cpp_time_ns()) * 1e-9;
 }
 
+}  // namespace
+
+// The input gaps while driving (2026-12, the L4 reaction budget). The island's
+// timeouts on the heartbeat and the trajectory cannot be shorter than the
+// longest gap the link delivers while nothing is wrong, and only the island
+// sees those gaps on its own clock (the host sees its publishes, not the
+// serial link's). Counted while AUTONOMOUS, read over SWD after a run
+// (2026-rtss-work-demo:tools/eval/island_gaps.py). A gap ends at a take, so
+// the fault's own silence, which no take ends, is not counted.
+extern "C" {
+struct island_input_gaps_t
+{
+  uint32_t magic;               // 0x47415053 "GAPS" once written
+  uint32_t avail_hist[6];       // <=12, <=20, <=30, <=50, <=100, >100 ms
+  uint32_t avail_max_us;
+  uint32_t traj_hist[6];        // <=120, <=150, <=200, <=300, <=500, >500 ms
+  uint32_t traj_max_us;
+  uint32_t avail_idle_max_us;   // the heartbeat's largest gap while NOT driving
+  // The first fault seen in AUTONOMOUS control since the reset: bits 1 the
+  // heartbeat's timeout, 2 init failure, 4 the supervisor's latch, 8 the
+  // trajectory stale, 16 the current mode unavailable, 32 isDriving(); the
+  // heartbeat's age then; the uptime.
+  uint32_t fault_bits;
+  uint32_t fault_avail_age_us;
+  uint32_t fault_uptime_ms;
+};
+volatile island_input_gaps_t island_input_gaps;
+}
+
+namespace
+{
+void note_gap(volatile uint32_t * hist, volatile uint32_t * max_us, const uint32_t * edges_ms, double gap_s)
+{
+  const double ms = gap_s * 1000.0;
+  int i = 0;
+  while (i < 5 && ms > static_cast<double>(edges_ms[i])) ++i;
+  hist[i] = hist[i] + 1u;
+  const uint32_t us = ms * 1000.0 > 4.0e9 ? 0xFFFFFFFFu : static_cast<uint32_t>(ms * 1000.0);
+  if (us > *max_us) *max_us = us;
+  island_input_gaps.magic = 0x47415053u;
+}
+const uint32_t kAvailEdges[5] = {12u, 20u, 30u, 50u, 100u};
+const uint32_t kTrajEdges[5] = {120u, 150u, 200u, 300u, 500u};
+
 // phase8-W18: a STAMP is read by the host, so it comes from the wall clock
 // when the image has one (nano-ros issue 0758: the SNTP epoch, installed
 // before any component is constructed). Autoware's vehicle_cmd_gate keeps its
@@ -256,6 +300,9 @@ MrmHandler::MrmHandler(::rclcpp::NodeHandle handle)
   param_.init_timeout = declare_parameter<double>("init_timeout", 3.0);
   // Not upstream: the trajectory freshness check (0: off).
   param_.trajectory_tick_timeout = declare_parameter<double>("trajectory_tick_timeout", 0.0);
+  param_.init_status_window = declare_parameter<double>("init_status_window", 0.5);
+  param_.timeout_operation_mode_availability_idle =
+    declare_parameter<double>("timeout_operation_mode_availability_idle", 0.5);
 
   // Subscribers — resolved contract names (porting-notes 07); the polling
   // subscribers became caching callbacks (porting-notes 14).
@@ -356,11 +403,25 @@ void MrmHandler::onOperationModeAvailability(
   if (island_monitors_armed_uptime_ms != 0u) {
     island_supervisor_arm(
       0u, k_uptime_get() +
-            static_cast<int64_t>(param_.timeout_operation_mode_availability * 1000.0) +
+            static_cast<int64_t>(availabilityTimeout() * 1000.0) +
             CONFIG_ISLAND_SUPERVISOR_CALL_MRM_MS);
   }
 #endif
   arrivals_operation_mode_availability_.note(stamp_operation_mode_availability_);
+  {
+    const bool driving = isDriving();
+    // The gap that ends at the first take of a drive counts too: the
+    // engagement's own traffic crosses the same link.
+    if (driving && gap_prev_availability_ > 0.0) {
+      note_gap(island_input_gaps.avail_hist, &island_input_gaps.avail_max_us, kAvailEdges,
+               stamp_operation_mode_availability_ - gap_prev_availability_);
+    } else if (gap_prev_availability_ > 0.0) {
+      const double us = (stamp_operation_mode_availability_ - gap_prev_availability_) * 1e6;
+      const uint32_t u = us > 4.0e9 ? 0xFFFFFFFFu : static_cast<uint32_t>(us);
+      if (u > island_input_gaps.avail_idle_max_us) island_input_gaps.avail_idle_max_us = u;
+    }
+    gap_prev_availability_ = stamp_operation_mode_availability_;
+  }
   operation_mode_availability_ = msg;
   has_operation_mode_availability_ = true;
 
@@ -413,9 +474,26 @@ void MrmHandler::onTrajectoryTick(const safety_island_msgs::msg::HpcHeartbeat & 
 {
   if (!has_trajectory_tick_ || msg.sequence != trajectory_seq_) {
     trajectory_seq_ = msg.sequence;
-    stamp_trajectory_advance_ = now_sec();
+    const double t = now_sec();
+    if (has_trajectory_tick_ && isDriving()) {
+      note_gap(island_input_gaps.traj_hist, &island_input_gaps.traj_max_us, kTrajEdges,
+               t - stamp_trajectory_advance_);
+    }
+    stamp_trajectory_advance_ = t;
     has_trajectory_tick_ = true;
   }
+}
+
+// Autoware drives the car: control mode and operation mode AUTONOMOUS, and
+// the planner has started (a trajectory tick heard). Autoware's operation
+// mode reads AUTONOMOUS from the ego's spawn, tens of seconds before the
+// planner's first trajectory, while the car is held stopped and the link
+// carries the spawn's bursts.
+bool MrmHandler::isDriving()
+{
+  using autoware_adapi_v1_msgs::msg::OperationModeState;
+  return has_trajectory_tick_ && isControlModeAutonomous() &&
+         getCurrentOperationMode() == OperationModeState::AUTONOMOUS;
 }
 
 void MrmHandler::checkTrajectoryTick()
@@ -720,9 +798,12 @@ void MrmHandler::drainMrmClientReplies()
 //       restarts the count), at most timeout_operation_mode_availability
 //       apart, the newer one at most that old at the tick. They have no
 //       timeout parameter of their own; the operators publish their status
-//       every tick (10 Hz and 30 Hz), and the availability timeout is the
-//       only stream bound the handler has, 5 periods of the slower one. RUN
-//       does not watch them (as before), so this is a start-up rule only.
+//       every tick (10 Hz and 30 Hz). Until 2026-12 the bound was the
+//       availability timeout (0.5 s, 5 periods of the slower one); since the
+//       availability timeout is 0.05 s (the L4 reaction budget) it is
+//       init_status_window (0.5 s), or a 10 Hz operator never establishes
+//       and the handler stays in its init failure. RUN does not watch them
+//       (as before), so this is a start-up rule only.
 //   operation_mode_state  ONE sample. It is TRANSIENT_LOCAL and published on
 //       change (default_adapi latches it), so a second sample may never come
 //       and a "two samples" rule would never end INIT. The sample is the
@@ -736,6 +817,7 @@ void MrmHandler::getUnestablishedInputs(uint32_t & never_heard, uint32_t & not_s
 {
   const double now = now_sec();
   const double window = param_.timeout_operation_mode_availability;
+  const double status_window = param_.init_status_window;
   never_heard = 0;
   not_steady = 0;
 
@@ -750,14 +832,14 @@ void MrmHandler::getUnestablishedInputs(uint32_t & never_heard, uint32_t & not_s
   if (param_.use_comfortable_stop) {
     if (!has_mrm_comfortable_stop_status_) {
       never_heard |= INPUT_COMFORTABLE_STOP_STATUS;
-    } else if (!isEstablished(arrivals_comfortable_stop_status_, window, now)) {
+    } else if (!isEstablished(arrivals_comfortable_stop_status_, status_window, now)) {
       not_steady |= INPUT_COMFORTABLE_STOP_STATUS;
     }
   }
 
   if (!has_mrm_emergency_stop_status_) {
     never_heard |= INPUT_EMERGENCY_STOP_STATUS;
-  } else if (!isEstablished(arrivals_emergency_stop_status_, window, now)) {
+  } else if (!isEstablished(arrivals_emergency_stop_status_, status_window, now)) {
     not_steady |= INPUT_EMERGENCY_STOP_STATUS;
   }
 }
@@ -846,11 +928,25 @@ bool MrmHandler::isInputLost()
          is_trajectory_stale_;
 }
 
+// 2026-12 (the L4 reaction budget): the heartbeat's bound is
+// timeout_operation_mode_availability (0.05 s) while Autoware drives the car
+// (isDriving: control and operation mode AUTONOMOUS, the planner started), and
+// timeout_operation_mode_availability_idle (0.5 s, the bound before) while it
+// does not. Outside a drive the serial link carries bursts the heartbeat
+// waits behind (the ego's spawn starts the vehicle's 40 Hz reports while the
+// vehicle already reports AUTONOMOUS control, before Autoware engages; the
+// bring-up's discovery), up to 193 ms on the board, and the car is held
+// stopped, so a loss there has no motion to stop. While driving the gaps
+// stayed under 46 ms (tools/eval/island_gaps.py in 2026-rtss-work-demo).
+double MrmHandler::availabilityTimeout()
+{
+  return isDriving() ? param_.timeout_operation_mode_availability
+                     : param_.timeout_operation_mode_availability_idle;
+}
+
 void MrmHandler::checkOperationModeAvailabilityTimeout()
 {
-  if (
-    (now_sec() - stamp_operation_mode_availability_) >
-    param_.timeout_operation_mode_availability) {
+  if ((now_sec() - stamp_operation_mode_availability_) > availabilityTimeout()) {
     is_operation_mode_availability_timeout = true;
   } else {
     is_operation_mode_availability_timeout = false;
@@ -883,6 +979,16 @@ void MrmHandler::onTimer()
   // two faults the contract's `call_mrm` answers.
   const bool is_fault = is_operation_mode_availability_timeout || is_trajectory_stale_ ||
                         !isAvailableCurrentOperationMode();
+  if (island_input_gaps.fault_bits == 0u && isControlModeAutonomous() && (is_fault || isInputLost())) {
+    const double age_us = (now_sec() - stamp_operation_mode_availability_) * 1e6;
+    island_input_gaps.fault_avail_age_us = age_us > 4.0e9 ? 0xFFFFFFFFu : static_cast<uint32_t>(age_us);
+    island_input_gaps.fault_uptime_ms = static_cast<uint32_t>(nros_cpp_time_ns() / 1000000u);
+    island_input_gaps.fault_bits = 0x80000000u | (is_operation_mode_availability_timeout ? 1u : 0u) |
+                                   (is_init_failed_ ? 2u : 0u) | (is_supervisor_latched_ ? 4u : 0u) |
+                                   (is_trajectory_stale_ ? 8u : 0u) |
+                                   (!isAvailableCurrentOperationMode() ? 16u : 0u) |
+                                   (isDriving() ? 32u : 0u);
+  }
   if (is_fault) {
     ISLAND_TRACE(ISLAND_MK_PATH_MRM_HANDLER_CALL_MRM_ENTRY, mrm_state_.state);
 #if defined(__ZEPHYR__) && defined(CONFIG_ISLAND_DEBUG_OVERRUN)
